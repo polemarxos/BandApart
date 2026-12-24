@@ -22,7 +22,7 @@ Public Class CoreTests
     End Sub
 
     <Fact> Public Sub Windows_CoverTheWholeSong()
-        For Each m In ModelSpec.All.Append(ModelSpec.VocalsFirst)
+        For Each m In ModelSpec.All.Append(ModelSpec.VocalsOnly)
             Dim w = Separator.MakeWindow(m.Chunk, m.Fade)
             For Each frames In {1L, 44100L, CLng(m.HopLength), CLng(m.HopLength) + 1, 10000019L}
                 Dim n = m.ChunkCount(frames)
@@ -100,33 +100,51 @@ Public Class CoreTests
         Return files
     End Function
 
-    <Fact> Public Sub CleanVocals_SubtractAndAdd()
-        Dim d = TempDir(), raw = Path.Combine(d, "a.f32"), voc = Path.Combine(d, "v.pcm"), rest = Path.Combine(d, "r.f32")
-        Dim n = 70000
-        Dim song = Noise(n * 2, 5)
-        Dim bytes(n * 8 - 1) As Byte
-        Buffer.BlockCopy(song, 0, bytes, 0, bytes.Length)
-        File.WriteAllBytes(raw, bytes)
-        Dim v = Noise(n, 6)
-        Using w As New PcmWriter(voc) : w.Write(v, v, 0, n) : End Using
-        Separator.Subtract(raw, voc, rest, CancellationToken.None)
-        Using r As New FloatReader(rest)
-            Assert.Equal(CLng(n), r.Frames)
-            Dim a(n - 1) As Single, b(n - 1) As Single
-            r.Read(0, a, b, n)
-            For i = 0 To n - 1 Step 11 : Assert.InRange(a(i) - (song(i * 2) - v(i)), -0.0001F, 0.0001F) : Next
-        End Using
-        Separator.AddTo(voc, voc, CancellationToken.None)
-        Using r As New PcmReader(voc)
-            Dim s(n * 2 - 1) As Short
-            r.Read(0, s, n)
-            For i = 0 To n - 1 Step 11 : Assert.InRange(s(i * 2) / 32767.0F * Pcm.Headroom - 2 * v(i), -0.0002F, 0.0002F) : Next
-        End Using
-        Assert.False(ModelSpec.UseVocalsFirst("auto", 8))
-        Assert.True(ModelSpec.UseVocalsFirst("auto", 15.9))
-        Assert.False(ModelSpec.UseVocalsFirst("off", 24))
-        Assert.True(ModelSpec.UseVocalsFirst("on", 0))
+    <Fact> Public Sub VocalCleaner_GivesLeakedPianoBack()
+        Dim n = 44100 * 11
+        Dim voice = Function(i As Integer) CSng(0.3 * Math.Sin(2 * Math.PI * 700 * i / 44100) * If((i \ 22050) Mod 2 = 0, 1, 0))
+        Dim piano = Function(i As Integer) CSng(0.3 * Math.Sin(2 * Math.PI * 330 * i / 44100))
+        ' a third of the piano leaked into the vocals
+        Dim files = MakeStems(n, Function(s, i) If(s = 0, voice(i) + 0.33F * piano(i), If(s = 4, 0.67F * piano(i), If(s = 1, 0.1F * CSng(Math.Sin(i * 0.9)), 0F))))
+        Dim before = Sum(files, n)
+        Dim second = Path.Combine(TempDir(), "v.pcm"), x(n - 1) As Single
+        For i = 0 To n - 1 : x(i) = voice(i) : Next
+        Using w As New PcmWriter(second) : w.Write(x, x, 0, n) : End Using
+        Dim drums = File.ReadAllBytes(files(1))
+        VocalCleaner.Clean(files, second, CancellationToken.None)
+        Dim l() As Single = Nothing, r() As Single = Nothing
+        SongEditor.ReadPart(files(0), 0, n, l, r)
+        Assert.True(Difference(l, voice, n) < 0.01, "piano left in the vocals: " & Difference(l, voice, n))
+        SongEditor.ReadPart(files(4), 0, n, l, r)
+        Assert.True(Difference(l, piano, n) < 0.02, "piano not complete: " & Difference(l, piano, n))
+        Dim after = Sum(files, n)
+        For i = 0 To n - 1 Step 13 : Assert.InRange(after(i) - before(i), -0.002F, 0.002F) : Next
+        Assert.Equal(drums.Length, CInt(New FileInfo(files(1)).Length))
+
+        ' when both networks agree nothing changes
+        Dim same = File.ReadAllBytes(files(0))
+        File.Copy(files(0), second, True)
+        VocalCleaner.Clean(files, second, CancellationToken.None)
+        Assert.Equal(same, File.ReadAllBytes(files(0)))
+        Assert.False(ModelSpec.CleanVocals("auto", 8))
+        Assert.True(ModelSpec.CleanVocals("auto", 15.9))
+        Assert.False(ModelSpec.CleanVocals("off", 24))
+        Assert.True(ModelSpec.CleanVocals("on", 0))
     End Sub
+
+    Private Shared Function Sum(files As String(), n As Integer) As Single()
+        Dim t(n - 1) As Single
+        For Each f In files
+            Dim l() As Single = Nothing, r() As Single = Nothing
+            SongEditor.ReadPart(f, 0, n, l, r)
+            For i = 0 To n - 1 : t(i) += l(i) : Next
+        Next
+        Return t
+    End Function
+
+    Private Shared Function Difference(x() As Single, want As Func(Of Integer, Single), n As Integer) As Double
+        Return Math.Sqrt(Enumerable.Range(4096, n - 8192).Average(Function(i) CDbl(x(i) - want(i)) * (x(i) - want(i))))
+    End Function
 
     <Fact> Public Sub Mixer_MuteSoloVolumeLoopSeek()
         Using e As New MixEngine(MakeStems(44100, Function(s, i) CSng(0.05 * (s + 1))))

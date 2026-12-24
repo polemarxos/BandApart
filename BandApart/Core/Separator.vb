@@ -135,50 +135,6 @@ Public NotInheritable Class Separator
         End Using
     End Sub
 
-    ''' <summary>The song without its vocals, as input for the second network.</summary>
-    Public Shared Sub Subtract(songFile As String, vocalsFile As String, target As String, ct As CancellationToken)
-        Const block As Integer = 65536
-        Dim l(block - 1) As Single, r(block - 1) As Single, v(block * 2 - 1) As Short, mix(block * 2 - 1) As Single, bytes(block * 8 - 1) As Byte
-        Const k As Single = Pcm.Headroom / 32767.0F
-        Using src As New FloatReader(songFile), voc As New PcmReader(vocalsFile), dst As New FileStream(target, FileMode.Create)
-            Dim p = 0L
-            While p < src.Frames
-                ct.ThrowIfCancellationRequested()
-                Dim n = CInt(Math.Min(block, src.Frames - p))
-                src.Read(p, l, r, n)
-                voc.Read(p, v, n)
-                For i = 0 To n - 1
-                    mix(i * 2) = l(i) - v(i * 2) * k
-                    mix(i * 2 + 1) = r(i) - v(i * 2 + 1) * k
-                Next
-                Buffer.BlockCopy(mix, 0, bytes, 0, n * 8)
-                dst.Write(bytes, 0, n * 8)
-                p += n
-            End While
-        End Using
-    End Sub
-
-    ''' <summary>Adds one track to another of the same length.</summary>
-    Public Shared Sub AddTo(target As String, extra As String, ct As CancellationToken)
-        Const block As Integer = 65536
-        Dim a(block * 2 - 1) As Short, b(block * 2 - 1) As Short, bytes(block * 4 - 1) As Byte
-        Dim sumFile = target & ".sum"
-        Using x As New PcmReader(target), y As New PcmReader(extra), dst As New FileStream(sumFile, FileMode.Create)
-            Dim p = 0L
-            While p < x.Frames
-                ct.ThrowIfCancellationRequested()
-                Dim n = CInt(Math.Min(block, x.Frames - p))
-                x.Read(p, a, n)
-                y.Read(p, b, n)
-                For i = 0 To n * 2 - 1 : a(i) = CShort(Math.Clamp(CInt(a(i)) + b(i), -32768, 32767)) : Next
-                Buffer.BlockCopy(a, 0, bytes, 0, n * 4)
-                dst.Write(bytes, 0, n * 4)
-                p += n
-            End While
-        End Using
-        File.Move(sumFile, target, True)
-    End Sub
-
     Private Shared Function IsSilent(x() As Single) As Boolean
         For i = 0 To x.Length - 1
             If Math.Abs(x(i)) > 0.00001F Then Return False

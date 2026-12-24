@@ -883,11 +883,11 @@ Public Class MainForm
                 PickModel(spec, gpu)
                 Dim reason = Lang.T($"Για τον διαχωρισμό χρειάζεται το μοντέλο {spec.Name}. Μετά δουλεύει χωρίς ίντερνετ.", $"Separating needs the model {spec.Name}. After that it works without internet.")
                 If spec.Spectral Then reason &= " " & Lang.T("Ο δημιουργός του δεν δηλώνει άδεια χρήσης: για προσωπική χρήση.", "Its author states no licence: for personal use.")
-                Dim cleanFirst = ModelSpec.UseVocalsFirst(_set.CleanVocals, If(gpu Is Nothing, 0, gpu.VramGb))
+                Dim cleanVocals = ModelSpec.CleanVocals(_set.CleanVocals, If(gpu Is Nothing, 0, gpu.VramGb))
                 Dim needs As New List(Of String) From {"ffmpeg", "onnxruntime", "directml", spec.AssetId}
-                If cleanFirst Then
-                    needs.Add(ModelSpec.VocalsFirst.AssetId)
-                    reason &= " " & Lang.T("Το Mel-RoFormer βγάζει πρώτα τη φωνή, ώστε να μην μένει πιάνο ή κιθάρα μέσα της.", "Mel-RoFormer takes the vocals out first, so that no piano or guitar stays in them.")
+                If cleanVocals Then
+                    needs.Add(ModelSpec.VocalsOnly.AssetId)
+                    reason &= " " & Lang.T("Το Mel-RoFormer ελέγχει τη φωνή, ώστε να μη μένει πιάνο ή κιθάρα μέσα της.", "Mel-RoFormer checks the vocals, so that less piano or guitar stays in them.")
                 End If
                 If Not DownloadDialog.Ensure(Me, needs.ToArray(), reason) Then
                     _queue.Clear()
@@ -907,10 +907,10 @@ Public Class MainForm
                         _card.Fraction = p.Fraction
                         _card.Invalidate()
                     End Sub)
-                Log.Write($"Separating with {spec.Id}{If(cleanFirst, " after vocals", "")} on {If(gpu Is Nothing, "CPU", gpu.Name)}")
+                Log.Write($"Separating with {spec.Id}{If(cleanVocals, " and clean vocals", "")} on {If(gpu Is Nothing, "CPU", gpu.Name)}")
                 Dim clock = Stopwatch.StartNew()
                 Try
-                    Dim song = Await Task.Run(Function() Job.SeparateAsync(file, spec, cleanFirst, If(gpu Is Nothing, -1, gpu.Index), Sub(p) report.Report(p), _job.Token))
+                    Dim song = Await Task.Run(Function() Job.SeparateAsync(file, spec, cleanVocals, If(gpu Is Nothing, -1, gpu.Index), Sub(p) report.Report(p), _job.Token))
                     Log.Write($"Done in {clock.Elapsed.TotalSeconds:0} s for {song.Seconds:0} s of audio")
                     If song.Warning <> "" Then problems.Add(song.Title & ": " & song.Warning)
                     _songs.Insert(0, song)

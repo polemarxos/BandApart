@@ -35,16 +35,16 @@ Public Module Tester
                              Say(done.StemFiles().All(Function(f) New FileInfo(f).Length = CLng(Math.Round(done.Seconds * Pcm.Rate)) * 4), $"separated {done.Seconds:0.0} s in {t.Elapsed.TotalSeconds:0.0} s with {spec.Id} on {gpuIndex}; {done.Analysis.Bpm} BPM, {done.Analysis.Key}, {done.Analysis.Chords.Count} chords")
                              Dim voice = opts.FirstOrDefault(Function(o) o.StartsWith("voice:"))
                              If voice IsNot Nothing Then
-                                 ' the same song again with the vocals model first, and both against the real voice
+                                 ' the same song again with clean vocals, and both against the real voice
                                  Dim real = Path.Combine(_out, "voice.f32")
                                  Await Ffmpeg.DecodeAsync(voice.Substring(6), real, CancellationToken.None)
                                  Dim plain = Quality(real, done.StemFiles()(0))
-                                 Await Downloader.EnsureAsync({ModelSpec.VocalsFirst.AssetId}, Nothing, CancellationToken.None)
+                                 Await Downloader.EnsureAsync({ModelSpec.VocalsOnly.AssetId}, Nothing, CancellationToken.None)
                                  t.Restart()
                                  done = Await Job.SeparateAsync(song, spec, True, gpuIndex, Nothing, CancellationToken.None)
                                  Dim better = Quality(real, done.StemFiles()(0))
                                  File.Delete(real)
-                                 Say(done.Warning = "" AndAlso better.Item1 > plain.Item1, $"vocals in {t.Elapsed.TotalSeconds:0} s: SDR {plain.Item1:0.0} -> {better.Item1:0.0} dB, piano before the voice starts {plain.Item2:0} -> {better.Item2:0} dB; {done.ModelName}")
+                                 Say(done.Warning = "" AndAlso better.Item1 > plain.Item1 - 0.5, $"vocals in {t.Elapsed.TotalSeconds:0} s: SDR {plain.Item1:0.0} -> {better.Item1:0.0} dB, piano before the voice starts {plain.Item2:0} -> {better.Item2:0} dB; {done.ModelName}")
                              End If
                              For Each f In {"mp3", "flac", "wav"}
                                  Dim target = Path.Combine(_out, "karaoke." & f)

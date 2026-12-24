@@ -213,7 +213,7 @@ Public Class SettingsDialog
         _clean.Add("on", Lang.T("Ναι – διπλός χρόνος", "On – takes twice as long"))
         _clean.Add("off", Lang.T("Όχι", "Off"))
         _clean.Value = settings.CleanVocals
-        AddLabel(Lang.T("Ένα δεύτερο μοντέλο βγάζει πρώτα τη φωνή, ώστε να μη μένει πιάνο μέσα της. Αυτόματα: με 11 GB μνήμης γραφικών και πάνω.", "A second model takes the vocals out first, so that no piano stays in them. Automatic: with 11 GB of graphics memory or more."), 200, 173, 336, 48, True, 9)
+        AddLabel(Lang.T("Ένα δεύτερο μοντέλο ελέγχει τη φωνή και βγάζει όργανα που έμειναν μέσα της. Αυτόματα: με κάρτα από 11 GB.", "A second model checks the vocals and removes instruments left in them. Automatic: with an 11 GB card or larger."), 200, 173, 336, 48, True, 9)
         Row(224, Lang.T("Συσκευή", "Device"), _device)
         _device.Add("auto", Lang.T("Αυτόματα", "Automatic"))
         For Each g In Gpu.List()

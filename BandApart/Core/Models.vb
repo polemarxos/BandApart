@@ -42,17 +42,14 @@ Public Class ModelSpec
     ''' <summary>The song is brought to a standard level before the network hears it.</summary>
     Public Property Level As Boolean
 
-    ''' <summary>
-    ''' Knows only "voice" and "everything else", and is better at that than the networks for six instruments. It takes the
-    ''' vocals out first; the others then split what is left, so a piano can no longer end up in the vocals.
-    ''' </summary>
-    Public Shared ReadOnly VocalsFirst As New ModelSpec With {.Id = "vocals", .Name = "Mel-RoFormer", .AssetId = "model-vocals", .Chunk = 352800, .HopLength = 176400,
+    ''' <summary>Knows only "voice" and "everything else". A second opinion on the vocals, see VocalCleaner.</summary>
+    Public Shared ReadOnly VocalsOnly As New ModelSpec With {.Id = "vocals", .Name = "Mel-RoFormer", .AssetId = "model-vocals", .Chunk = 352800, .HopLength = 176400,
         .Fade = 88200, .LeadIn = 88200, .Order = {StemKind.Vocals}, .NeedVramGb = 11}
 
     ''' <summary>setting: auto, on, off.</summary>
-    Public Shared Function UseVocalsFirst(setting As String, vramGb As Double) As Boolean
+    Public Shared Function CleanVocals(setting As String, vramGb As Double) As Boolean
         If setting = "on" Then Return True
-        Return setting <> "off" AndAlso vramGb >= VocalsFirst.NeedVramGb
+        Return setting <> "off" AndAlso vramGb >= VocalsOnly.NeedVramGb
     End Function
 
     Public Shared ReadOnly All As ModelSpec() = {

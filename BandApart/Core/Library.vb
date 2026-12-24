@@ -98,7 +98,7 @@ End Class
 
 ''' <summary>The whole way from a file to a song in the library.</summary>
 Public Module Job
-    Public Async Function SeparateAsync(file As String, spec As ModelSpec, vocalsFirst As Boolean, gpuIndex As Integer, progress As Action(Of JobProgress), ct As CancellationToken) As Task(Of Song)
+    Public Async Function SeparateAsync(file As String, spec As ModelSpec, cleanVocals As Boolean, gpuIndex As Integer, progress As Action(Of JobProgress), ct As CancellationToken) As Task(Of Song)
         Dim report = Sub(stage As String, f As Double, detail As String) progress?.Invoke(New JobProgress With {.Stage = stage, .Fraction = f, .Detail = detail})
         report(Lang.T("Ανάγνωση αρχείου", "Reading the file"), 0, "")
         Dim info = Await Ffmpeg.ProbeAsync(file, ct).ConfigureAwait(False)
@@ -115,7 +115,7 @@ Public Module Job
         Try
             Await Ffmpeg.DecodeAsync(file, raw, ct).ConfigureAwait(False)
             song.Seconds = New FileInfo(raw).Length / 8.0 / Pcm.Rate
-            Await Task.Run(Sub() Split(song, raw, spec, vocalsFirst, gpuIndex, report, ct), ct).ConfigureAwait(False)
+            Await Task.Run(Sub() Split(song, raw, spec, cleanVocals, gpuIndex, report, ct), ct).ConfigureAwait(False)
             report(Lang.T("Ρυθμός και συγχορδίες", "Tempo and chords"), 0.93, "")
             Try
                 song.Analysis = Await Task.Run(Function() Analyzer.Analyze(song.StemFiles(), ct), ct).ConfigureAwait(False)
@@ -140,32 +140,23 @@ Public Module Job
         End Try
     End Function
 
-    Private Sub Split(song As Song, raw As String, spec As ModelSpec, vocalsFirst As Boolean, gpuIndex As Integer, report As Action(Of String, Double, String), ct As CancellationToken)
+    Private Sub Split(song As Song, raw As String, spec As ModelSpec, cleanVocals As Boolean, gpuIndex As Integer, report As Action(Of String, Double, String), ct As CancellationToken)
         Engines.UseOnnx()
         Dim files = song.StemFiles()
-        If vocalsFirst Then
-            Dim clean = Path.Combine(song.Folder, "clean.tmp"), rest = Path.Combine(song.Folder, "rest.f32")
-            Dim ok = False
-            Try
-                RunOne(ModelSpec.VocalsFirst, raw, {clean}, gpuIndex, Lang.T("Φωνή", "Vocals"), 0.02, 0.45, report, ct)
-                ok = True
-            Catch ex As GpuFailedException
-                ' the song can still be split in the usual way
-                Log.Write("The vocals model did not run", ex)
-                song.Warning = Lang.T("Η καθαρή φωνή δεν έγινε, γιατί δεν έφτασε η κάρτα γραφικών. Το τραγούδι χωρίστηκε με τον απλό τρόπο.", "Clean vocals did not run, because the graphics card could not do it. The song was split in the usual way.")
-            End Try
-            If ok Then
-                Separator.Subtract(raw, clean, rest, ct)
-                RunOne(spec, rest, files, gpuIndex, Lang.T("Όργανα", "Instruments"), 0.48, 0.92, report, ct)
-                ' what the second network still takes for a voice was not one for the better network
-                Separator.AddTo(files(StemKind.Other), files(StemKind.Vocals), ct)
-                File.Move(clean, files(StemKind.Vocals), True)
-                File.Delete(rest)
-                song.ModelName = spec.Name & Lang.T(" + καθαρή φωνή", " + clean vocals")
-                Return
-            End If
-        End If
-        RunOne(spec, raw, files, gpuIndex, Lang.T("Διαχωρισμός", "Separating"), 0.02, 0.92, report, ct)
+        RunOne(spec, raw, files, gpuIndex, Lang.T("Διαχωρισμός", "Separating"), 0.02, If(cleanVocals, 0.48, 0.92), report, ct)
+        If Not cleanVocals Then Return
+        Dim second = Path.Combine(song.Folder, "second.tmp")
+        Try
+            RunOne(ModelSpec.VocalsOnly, raw, {second}, gpuIndex, Lang.T("Έλεγχος φωνής", "Checking the vocals"), 0.48, 0.88, report, ct)
+            report(Lang.T("Καθαρισμός φωνής", "Cleaning the vocals"), 0.89, "")
+            VocalCleaner.Clean(files, second, ct)
+            song.ModelName = spec.Name & Lang.T(" + καθαρή φωνή", " + clean vocals")
+        Catch ex As GpuFailedException
+            ' the song itself is already split
+            Log.Write("The vocals model did not run", ex)
+            song.Warning = Lang.T("Χωρίστηκε, αλλά χωρίς τον καθαρισμό της φωνής: δεν έφτασε η κάρτα γραφικών.", "It was split, but without cleaning the vocals: the graphics card could not do it.")
+        End Try
+        If File.Exists(second) Then File.Delete(second)
     End Sub
 
     Private Sub RunOne(spec As ModelSpec, input As String, files As String(), gpuIndex As Integer, stage As String, from As Double, upTo As Double, report As Action(Of String, Double, String), ct As CancellationToken)
@@ -188,8 +179,8 @@ Public Module Job
     End Sub
 
     Private Sub CheckSpace(seconds As Double)
-        ' the stems, the decoded song, and the song without vocals
-        Dim need = CLng(seconds * Pcm.Rate * (8 * 4 + 16)) + (50L << 20)
+        ' the stems, a second copy while cleaning, and the decoded song
+        Dim need = CLng(seconds * Pcm.Rate * (13 * 4 + 8)) + (50L << 20)
         Dim free As Long
         Try
             free = New DriveInfo(Path.GetPathRoot(Path.GetFullPath(Paths.Library))).AvailableFreeSpace

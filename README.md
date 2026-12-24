@@ -39,7 +39,7 @@ Everything runs on your own computer: no account, no uploads, no subscription. B
 |---|---|---|---|
 | BS-RoFormer SW | 676 MB | 8 GB | best quality |
 | BS-RoFormer SW Lite | 336 MB | 4 GB | same network in shorter pieces |
-| Mel-RoFormer (clean vocals) | 909 MB | 11 GB | optional first step: takes the vocals out before the instruments are split |
+| Mel-RoFormer (clean vocals) | 909 MB | 11 GB | optional second opinion: instruments that leaked into the vocals go back to their own tracks |
 | Demucs 6s | 272 MB | 2 GB, or no graphics card | fast; piano is its weak point |
 
 BandApart picks one by your graphics card; you can choose another in the settings. It uses DirectML, so NVIDIA, AMD and Intel cards work.
