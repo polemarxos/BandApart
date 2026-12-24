@@ -64,8 +64,8 @@ Public NotInheritable Class Theme
         End Get
     End Property
 
-    Private Shared ReadOnly StemDark As Integer() = {&HFF5C8A, &HFFB020, &H9B7BFF, &H34D06F, &H38BDF8, &H9AA8BC}
-    Private Shared ReadOnly StemLight As Integer() = {&HD92C63, &HC97800, &H6A3FE0, &H129544, &H0B84C4, &H64748B}
+    Private Shared ReadOnly StemDark As Integer() = {&HFF5C8A, &HFFB020, &H9B7BFF, &H34D06F, &H38BDF8, &H9AA8BC, &HF97373}
+    Private Shared ReadOnly StemLight As Integer() = {&HD92C63, &HC97800, &H6A3FE0, &H129544, &H0B84C4, &H64748B, &HC53030}
 
     Public Shared Function StemColor(k As Integer) As Color
         Return Pick(StemDark(k), StemLight(k))
@@ -244,6 +244,9 @@ Public Module Icons
     Private ReadOnly Shapes As New Dictionary(Of String, String) From {
         {"play", "F 7 4 20 12 7 20"}, {"pause", "F 6 4 10 4 10 20 6 20;F 14 4 18 4 18 20 14 20"}, {"start", "P 6 5 6 19;F 19 5 9 12 19 19"},
         {"back", "P 11 6 5 12 11 18;P 18 6 12 12 18 18"}, {"forward", "P 6 6 12 12 6 18;P 13 6 19 12 13 18"},
+        {"recording", "C 12 12 8;D 12 12 4"}, {"undo", "P 9 5 4 10 9 15;P 4 10 15 10 20 14 18 19"}, {"redo", "P 15 5 20 10 15 15;P 20 10 9 10 4 14 6 19"},
+        {"cut", "C 6 18 2.7;C 6 6 2.7;P 8.2 7.7 20 17;P 8.2 16.3 20 7"}, {"copy", "Z 9 9 20 9 20 20 9 20;P 15 9 15 4 4 4 4 15 9 15"}, {"paste", "Z 5 5 19 5 19 21 5 21;F 9 3 15 3 15 7 9 7;P 12 11 12 17;P 9 14 15 14"},
+        {"silence", "F 3 9 7 9 11 5 11 19 7 15 3 15;P 15 9 21 15;P 21 9 15 15"}, {"effects", "P 12 3 12 9;P 12 15 12 21;P 3 12 9 12;P 15 12 21 12;D 12 12 1.6"}, {"stop", "F 6 6 18 6 18 18 6 18"},
         {"loop", "P 7 7 17 7 20 10 20 12;P 14 4 17 7 14 10;P 17 17 7 17 4 14 4 12;P 10 14 7 17 10 20"},
         {"vocals", "A 8 3 8 8 180 180;P 8 7 8 11;P 16 7 16 11;A 8 7 8 8 0 180;A 5 5 14 13 0 180;P 12 18 12 21;P 8 21 16 21"},
         {"drums", "E 4 6 16 6;P 4 9 4 17;P 20 9 20 17;A 4 14 16 6 0 180;P 14 7 21 2;P 10 7 3 2"},

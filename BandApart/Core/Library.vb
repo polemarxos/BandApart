@@ -16,10 +16,17 @@ Public Class Song
     Public Property Lyrics As New List(Of LyricLine)
     Public Property Mix As New MixState
 
+    ''' <summary>File name of each track; after an edit it is a new version of the track.</summary>
+    Public Property Files As List(Of String) = Stems.Ids.Take(Stems.Count).Select(Function(k) k & ".pcm").ToList()
+
     <JsonIgnore> Public Property Folder As String
 
+    Public Function TrackFile(k As Integer) As String
+        Return Path.Combine(Folder, Files(k))
+    End Function
+
     Public Function StemFiles() As String()
-        Return Stems.Ids.Select(Function(k) Path.Combine(Folder, k & ".pcm")).ToArray()
+        Return Enumerable.Range(0, Files.Count).Select(Function(k) TrackFile(k)).ToArray()
     End Function
 
     Public Sub Save()
@@ -42,6 +49,7 @@ Public Module SongLibrary
                     Directory.Delete(d, True)
                     Continue For
                 End If
+                If name.StartsWith(".") Then Continue For
                 Dim f = Path.Combine(d, "song.json")
                 If Not File.Exists(f) Then Continue For
                 Dim s = JsonSerializer.Deserialize(Of Song)(File.ReadAllText(f))
@@ -51,6 +59,7 @@ Public Module SongLibrary
                 If s.Analysis Is Nothing Then s.Analysis = New SongAnalysis
                 If s.Lyrics Is Nothing Then s.Lyrics = New List(Of LyricLine)
                 s.Mix.Fix()
+                If s.Files Is Nothing OrElse s.Files.Count < Stems.Count OrElse s.Files.Count > Stems.Tracks OrElse s.Files.Any(Function(x) x <> Path.GetFileName(x)) Then s.Files = New Song().Files
                 If s.StemFiles().All(Function(x) File.Exists(x)) Then res.Add(s)
             Catch ex As Exception
                 Log.Write("Could not read " & d, ex)
@@ -223,7 +232,7 @@ Public Module Exporter
 
     Public Function OnlyStem(k As Integer) As MixState
         Dim m As New MixState
-        For i = 0 To Stems.Count - 1 : m.Mute(i) = (i <> k) : Next
+        For i = 0 To Stems.Tracks - 1 : m.Mute(i) = (i <> k) : Next
         Return m
     End Function
 End Module

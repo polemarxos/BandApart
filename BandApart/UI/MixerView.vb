@@ -4,64 +4,53 @@ Imports System.IO
 Imports System.Threading.Tasks
 Imports System.Windows.Forms
 
-''' <summary>Loudness of each stem per 1024 frames, for drawing the waveforms.</summary>
+''' <summary>Loudness of each track per 1024 frames, for drawing the waveforms.</summary>
 Public Class Peaks
-    Public Data(Stems.Count - 1)() As Byte
+    Public Data()() As Byte
     Public Highest As Byte = 1
 
-    Public Shared Function Load(song As Song) As Peaks
-        Dim r As New Peaks
-        Dim files = song.StemFiles()
-        Dim n = CInt((New FileInfo(files(0)).Length \ 4 + Pcm.PeakBlock - 1) \ Pcm.PeakBlock)
-        Dim cache = Path.Combine(song.Folder, "peaks.bin")
-        Try
-            If File.Exists(cache) AndAlso New FileInfo(cache).Length = CLng(n) * Stems.Count Then
-                Dim all = File.ReadAllBytes(cache)
-                For s = 0 To Stems.Count - 1
-                    r.Data(s) = New Byte(n - 1) {}
-                    Array.Copy(all, s * n, r.Data(s), 0, n)
-                Next
-                r.FindHighest()
-                Return r
-            End If
-        Catch ex As IOException
-            Log.Write("Peaks cache", ex)
-        End Try
-        Parallel.For(0, Stems.Count, Sub(s)
-                                         Dim d(n - 1) As Byte
-                                         Const many As Integer = 64
-                                         Dim buf(Pcm.PeakBlock * 2 * many - 1) As Short
-                                         Using rd As New PcmReader(files(s))
-                                             For first = 0 To n - 1 Step many
-                                                 rd.Read(CLng(first) * Pcm.PeakBlock, buf, Pcm.PeakBlock * many)
-                                                 For b = 0 To Math.Min(many, n - first) - 1
-                                                     Dim top = 0
-                                                     For i = b * Pcm.PeakBlock * 2 To (b + 1) * Pcm.PeakBlock * 2 - 1
-                                                         Dim a = Math.Abs(CInt(buf(i)))
-                                                         If a > top Then top = a
-                                                     Next
-                                                     d(first + b) = CByte(Math.Min(255, top \ 128))
-                                                 Next
-                                             Next
-                                         End Using
-                                         r.Data(s) = d
-                                     End Sub)
-        r.FindHighest()
-        Try
-            File.WriteAllBytes(cache, r.Data.SelectMany(Function(x) x).ToArray())
-        Catch ex As Exception
-            Log.Write("Peaks cache could not be saved", ex)
-        End Try
+    Public Shared Function Load(files As String()) As Peaks
+        Dim r As New Peaks With {.Data = New Byte(files.Length - 1)() {}}
+        Parallel.For(0, files.Length, Sub(k) r.Data(k) = LoadOne(files(k)))
+        For Each d In r.Data
+            For Each b In d
+                If b > r.Highest Then r.Highest = b
+            Next
+        Next
         Return r
     End Function
 
-    Private Sub FindHighest()
-        For Each d In Data
-            For Each b In d
-                If b > Highest Then Highest = b
+    Private Shared Function LoadOne(file As String) As Byte()
+        Dim n = CInt((New FileInfo(file).Length \ 4 + Pcm.PeakBlock - 1) \ Pcm.PeakBlock)
+        Dim cache = file & ".peaks"
+        Try
+            If IO.File.Exists(cache) AndAlso New FileInfo(cache).Length = n Then Return IO.File.ReadAllBytes(cache)
+        Catch ex As IOException
+            Log.Write("Peaks cache", ex)
+        End Try
+        Dim d(n - 1) As Byte
+        Const many As Integer = 64
+        Dim buf(Pcm.PeakBlock * 2 * many - 1) As Short
+        Using rd As New PcmReader(file)
+            For first = 0 To n - 1 Step many
+                rd.Read(CLng(first) * Pcm.PeakBlock, buf, Pcm.PeakBlock * many)
+                For b = 0 To Math.Min(many, n - first) - 1
+                    Dim top = 0
+                    For i = b * Pcm.PeakBlock * 2 To (b + 1) * Pcm.PeakBlock * 2 - 1
+                        Dim a = Math.Abs(CInt(buf(i)))
+                        If a > top Then top = a
+                    Next
+                    d(first + b) = CByte(Math.Min(255, top \ 128))
+                Next
             Next
-        Next
-    End Sub
+        End Using
+        Try
+            IO.File.WriteAllBytes(cache, d)
+        Catch ex As Exception
+            Log.Write("Peaks cache could not be saved", ex)
+        End Try
+        Return d
+    End Function
 End Class
 
 ''' <summary>Time ruler, chords and one lane per instrument with its volume, mute, solo and pan.</summary>
@@ -83,9 +72,39 @@ Public Class MixerView
     Private _from As Double, _to As Double = 1          ' visible part in seconds
     Private _hotPart As Part, _hotLane As Integer = -1
     Private _dragPart As Part, _dragLane As Integer, _dragStart As Double
-    Private ReadOnly _level(Stems.Count - 1) As Single
+    Private ReadOnly _level(Stems.Tracks - 1) As Single
     Private _pos As Double
     Public Property ChordShift As Integer
+    Private _editing As Boolean
+    ''' <summary>The selected part while editing, or Nothing.</summary>
+    Public Property Chosen As Selection
+    Private _dragLane0 As Integer
+    Public Event SelectionChanged As EventHandler
+
+    ''' <summary>While editing, dragging over the waveforms selects instead of moving the play position.</summary>
+    Public Property Editing As Boolean
+        Get
+            Return _editing
+        End Get
+        Set(value As Boolean)
+            _editing = value
+            Redraw()
+        End Set
+    End Property
+
+    Private Function Tracks() As Integer
+        Return If(_engine Is Nothing, Stems.Count, _engine.Tracks)
+    End Function
+
+    ''' <summary>After an edit: the same song with new files. The visible part stays.</summary>
+    Public Sub Reopen(engine As MixEngine)
+        _engine = engine
+        Dim span = _to - _from
+        _to = Math.Min(_to, _song.Seconds)
+        _from = Math.Max(0, _to - span)
+        If _to - _from < 1 Then _from = 0 : _to = Math.Max(1, _song.Seconds)
+        Redraw()
+    End Sub
 
     Public Event SeekTo As EventHandler(Of Double)
     Public Event LoopDrawn As EventHandler
@@ -103,6 +122,7 @@ Public Class MixerView
         _from = 0
         _to = If(song Is Nothing, 1, Math.Max(1, song.Seconds))
         _pos = 0
+        Chosen = Nothing
         Array.Clear(_level)
         Redraw()
     End Sub
@@ -128,7 +148,7 @@ Public Class MixerView
             End If
         End If
         Dim levels = False
-        For s = 0 To Stems.Count - 1
+        For s = 0 To Tracks() - 1
             Dim p = If(playing, _engine.TakePeak(s), 0F)
             Dim v = Math.Max(p, _level(s) * 0.82F)
             If v < 0.002F Then v = 0
@@ -149,7 +169,7 @@ Public Class MixerView
         Return RulerHeight() + Dip(30)
     End Function
     Private Function LaneHeight() As Integer
-        Return Math.Clamp((Height - TopHeight() - Dip(8)) \ Stems.Count, Dip(44), Dip(120))
+        Return Math.Clamp((Height - TopHeight() - Dip(8)) \ Tracks(), Dip(40), Dip(120))
     End Function
     Private Function Lane(k As Integer) As Rectangle
         Return New Rectangle(0, TopHeight() + k * LaneHeight(), Width, LaneHeight())
@@ -232,7 +252,7 @@ Public Class MixerView
                 t += gap
             End While
         End Using
-        Theme.Text(g, Lang.T("Σύρε στον χάρακα για επανάληψη", "Drag the ruler to loop"), Theme.F(8), New Rectangle(Dip(16), 0, hw - Dip(24), RulerHeight()), Theme.Dim_, LeftText)
+        Theme.Text(g, If(_editing, Lang.T("Σύρε σε κανάλι ή στον χάρακα", "Drag on a track or the ruler"), Lang.T("Σύρε στον χάρακα για επανάληψη", "Drag the ruler to loop")), Theme.F(8), New Rectangle(Dip(16), 0, hw - Dip(24), RulerHeight()), Theme.Dim_, LeftText)
         ' chords
         Theme.Text(g, Lang.T("Συγχορδίες", "Chords"), Theme.F(9, True), New Rectangle(Dip(16), RulerHeight(), hw - Dip(24), Dip(26)), Theme.Dim_, LeftText)
         g.SetClip(New Rectangle(hw, 0, ww, Height))
@@ -246,13 +266,13 @@ Public Class MixerView
         Next
         g.ResetClip()
         ' lanes
-        For k = 0 To Stems.Count - 1
+        For k = 0 To Tracks() - 1
             Dim l = Lane(k)
             Dim area = New Rectangle(hw, l.Y + Dip(3), ww, l.Height - Dip(6))
             Theme.Fill(g, area, Dip(6), Theme.Panel)
             Dim on_ = _engine.State.Gain(k) > 0
             Dim col = If(on_, Theme.StemColor(k), Theme.Mix(Theme.Dim_, Theme.Panel, 0.6))
-            If _peaks IsNot Nothing Then DrawWave(g, area, _peaks.Data(k), Theme.Mix(col, Theme.Panel, 0.12))
+            If _peaks IsNot Nothing AndAlso k < _peaks.Data.Length Then DrawWave(g, area, _peaks.Data(k), Theme.Mix(col, Theme.Panel, 0.12))
         Next
     End Sub
 
@@ -278,7 +298,7 @@ Public Class MixerView
 
     Private Sub DrawLive(g As Graphics)
         Dim hw = HeadWidth()
-        Dim wave = New Rectangle(hw, 0, WaveWidth(), Lane(Stems.Count - 1).Bottom)
+        Dim wave = New Rectangle(hw, 0, WaveWidth(), Lane(Tracks() - 1).Bottom)
         ' loop
         If _engine.LoopEnd > _engine.LoopStart Then
             Dim x0 = Math.Max(hw, XOf(_engine.LoopStart / Pcm.Rate)), x1 = Math.Min(wave.Right, XOf(_engine.LoopEnd / Pcm.Rate))
@@ -292,8 +312,23 @@ Public Class MixerView
                 End Using
             End If
         End If
+        ' selection
+        If _editing AndAlso Chosen IsNot Nothing AndAlso Chosen.Length > 0 Then
+            Dim x0 = Math.Max(hw, XOf(Chosen.From / Pcm.Rate)), x1 = Math.Min(wave.Right, XOf(Chosen.UpTo / Pcm.Rate))
+            If x1 > x0 Then
+                Using b As New SolidBrush(Color.FromArgb(If(Theme.Dark, 60, 50), Theme.Ink)), edge As New SolidBrush(Theme.Ink)
+                    For Each k In Chosen.Tracks
+                        If k >= Tracks() Then Continue For
+                        Dim l = Lane(k)
+                        g.FillRectangle(b, x0, l.Y + Dip(3), x1 - x0, l.Height - Dip(6))
+                        g.FillRectangle(edge, x0, l.Y + Dip(3), Dip(1), l.Height - Dip(6))
+                        g.FillRectangle(edge, x1 - Dip(1), l.Y + Dip(3), Dip(1), l.Height - Dip(6))
+                    Next
+                End Using
+            End If
+        End If
         ' lane controls
-        For k = 0 To Stems.Count - 1
+        For k = 0 To Tracks() - 1
             Dim l = Lane(k)
             Dim st = _engine.State
             Dim col = Theme.StemColor(k)
@@ -349,7 +384,7 @@ Public Class MixerView
         laneNo = -1
         If _song Is Nothing Then Return Part.None
         If p.Y < TopHeight() Then Return If(p.X >= HeadWidth(), Part.Ruler, Part.None)
-        For k = 0 To Stems.Count - 1
+        For k = 0 To Tracks() - 1
             If Not Lane(k).Contains(p) Then Continue For
             laneNo = k
             If MuteRect(k).Contains(p) Then Return Part.Mute
@@ -390,9 +425,15 @@ Public Class MixerView
                 If Math.Abs(v) < 0.12F Then v = 0
                 st.Pan(_dragLane) = v
                 Invalidate()
-            Case Part.Wave
-                RaiseEvent SeekTo(Me, SecondsAt(p.X))
-            Case Part.Ruler
+            Case Part.Wave, Part.Ruler
+                If _editing Then
+                    SelectTo(p)
+                    Return
+                End If
+                If _dragPart = Part.Wave Then
+                    RaiseEvent SeekTo(Me, SecondsAt(p.X))
+                    Return
+                End If
                 Dim t = SecondsAt(p.X)
                 If Math.Abs(XOf(t) - XOf(_dragStart)) > Dip(5) Then
                     Dim a = Snap(Math.Min(t, _dragStart)), b = Snap(Math.Max(t, _dragStart))
@@ -404,6 +445,30 @@ Public Class MixerView
                     End If
                 End If
         End Select
+    End Sub
+
+    Private Sub SelectTo(p As Point)
+        Dim t = SecondsAt(p.X)
+        If Math.Abs(XOf(t) - XOf(_dragStart)) <= Dip(3) Then Return
+        Dim free = (ModifierKeys And Keys.Alt) <> 0
+        Dim a = Math.Min(t, _dragStart), b = Math.Max(t, _dragStart)
+        If Not free AndAlso _to - _from > 12 Then a = Snap(a) : b = Snap(b)
+        Dim sel As New Selection With {.From = CLng(a * Pcm.Rate), .UpTo = CLng(b * Pcm.Rate)}
+        If _dragPart = Part.Ruler Then
+            sel.Tracks = Enumerable.Range(0, Tracks()).ToList()
+        Else
+            Dim k = Math.Clamp((p.Y - TopHeight()) \ LaneHeight(), 0, Tracks() - 1)
+            sel.Tracks = Enumerable.Range(Math.Min(k, _dragLane0), Math.Abs(k - _dragLane0) + 1).ToList()
+        End If
+        Chosen = sel
+        Invalidate()
+        RaiseEvent SelectionChanged(Me, EventArgs.Empty)
+    End Sub
+
+    Public Sub SetChosen(sel As Selection)
+        Chosen = sel
+        Invalidate()
+        RaiseEvent SelectionChanged(Me, EventArgs.Empty)
     End Sub
 
     ''' <summary>The nearest beat, if there is one close by.</summary>
@@ -434,6 +499,27 @@ Public Class MixerView
                 _dragPart = hit : _dragLane = k
                 Follow(e.Location)
             Case Part.Wave, Part.Ruler
+                If _editing Then
+                    If e.Clicks = 2 Then
+                        SetChosen(New Selection With {.From = 0, .UpTo = _engine.Frames, .Tracks = If(hit = Part.Ruler, Enumerable.Range(0, Tracks()).ToList(), New List(Of Integer) From {k})})
+                        Return
+                    End If
+                    ' Shift moves the nearer end of the selection
+                    If (ModifierKeys And Keys.Shift) <> 0 AndAlso Chosen IsNot Nothing AndAlso Chosen.Length > 0 Then
+                        Dim t = CLng(SecondsAt(e.X) * Pcm.Rate)
+                        Dim near = Math.Abs(t - Chosen.From) < Math.Abs(t - Chosen.UpTo)
+                        Dim fixedEnd = If(near, Chosen.UpTo, Chosen.From)
+                        If t <> fixedEnd Then SetChosen(New Selection With {.From = Math.Min(t, fixedEnd), .UpTo = Math.Max(t, fixedEnd), .Tracks = Chosen.Tracks.ToList()})
+                        Return
+                    End If
+                    _dragPart = hit
+                    _dragLane0 = Math.Max(0, k)
+                    _dragStart = SecondsAt(e.X)
+                    ' a click only puts the cursor on this track; where a paste goes
+                    SetChosen(New Selection With {.From = CLng(_dragStart * Pcm.Rate), .UpTo = CLng(_dragStart * Pcm.Rate), .Tracks = If(hit = Part.Ruler, Enumerable.Range(0, Tracks()).ToList(), New List(Of Integer) From {k})})
+                    RaiseEvent SeekTo(Me, _dragStart)
+                    Return
+                End If
                 _dragPart = hit
                 _dragStart = SecondsAt(e.X)
                 If hit = Part.Wave Then Follow(e.Location)
@@ -466,7 +552,7 @@ Public Class MixerView
         Dim was = _dragPart
         _dragPart = Part.None
         If was = Part.Volume OrElse was = Part.Pan Then Changed_()
-        If was = Part.Ruler Then
+        If was = Part.Ruler AndAlso Not _editing Then
             If Math.Abs(XOf(SecondsAt(e.X)) - XOf(_dragStart)) <= Dip(5) Then
                 RaiseEvent SeekTo(Me, _dragStart)
             Else

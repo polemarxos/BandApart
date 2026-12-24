@@ -11,6 +11,8 @@ Everything runs on your own computer: no account, no uploads, no subscription. B
 - **Separate** – drop MP3, FLAC, WAV, M4A, OGG or video files (or a whole folder) on the window.
 - **Mix** – volume, mute, solo and left/right for every instrument, with waveforms.
 - **Practise** – loop a part, slow it down without changing the pitch, change the key, play with a metronome, or let the loop get faster by itself.
+- **Edit** – select a part of one instrument or of all, then cut, copy, paste, delete or silence it, with undo. Effects with preview: fades, volume, normalize, noise removal, equalizer, compressor, reverb, echo. The separated originals are always kept.
+- **Record** – sing or play along; the microphone goes to its own track, lined up with the song.
 - **See the music** – tempo, key and chords along the song. Chords follow when you change the pitch.
 - **Karaoke** – one click removes the vocals. Lyrics are written from the vocals with their times; you can correct them and save them as LRC.
 - **Export** – separate instruments, karaoke or your own mix, as MP3, FLAC or WAV.
@@ -21,7 +23,9 @@ Everything runs on your own computer: no account, no uploads, no subscription. B
 | ← → | 5 seconds back / forward |
 | L | loop |
 | K | karaoke |
-| 1–6 / Shift+1–6 | mute / solo an instrument |
+| Ctrl+Z / Y / X / C / V / A, Delete | undo, redo, cut, copy, paste, select all, delete (Edit tab) |
+| R | record (Edit tab) |
+| 1–7 / Shift+1–7 | mute / solo an instrument |
 | Mouse wheel on the waveforms | zoom (with Shift: move) |
 
 ## Models

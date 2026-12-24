@@ -8,8 +8,11 @@ Public Enum StemKind
 End Enum
 
 Public Module Stems
+    ''' <summary>What the separation makes.</summary>
     Public Const Count As Integer = 6
-    Public ReadOnly Ids As String() = {"vocals", "drums", "bass", "guitar", "piano", "other"}
+    ''' <summary>With the user's own recording.</summary>
+    Public Const Tracks As Integer = 7
+    Public ReadOnly Ids As String() = {"vocals", "drums", "bass", "guitar", "piano", "other", "recording"}
 
     Public Function Name(k As Integer) As String
         Select Case k
@@ -18,7 +21,8 @@ Public Module Stems
             Case 2 : Return Lang.T("Μπάσο", "Bass")
             Case 3 : Return Lang.T("Κιθάρα", "Guitar")
             Case 4 : Return Lang.T("Πιάνο", "Piano")
-            Case Else : Return Lang.T("Άλλα όργανα", "Other")
+            Case 5 : Return Lang.T("Άλλα όργανα", "Other")
+            Case Else : Return Lang.T("Ηχογράφηση", "Recording")
         End Select
     End Function
 End Module

@@ -2,10 +2,10 @@ Imports System.Threading
 
 ''' <summary>Everything the user can set for one song in the mixer.</summary>
 Public Class MixState
-    Public Property Volume As Single() = {1, 1, 1, 1, 1, 1}
-    Public Property Pan As Single() = {0, 0, 0, 0, 0, 0}
-    Public Property Mute As Boolean() = New Boolean(5) {}
-    Public Property Solo As Boolean() = New Boolean(5) {}
+    Public Property Volume As Single() = {1, 1, 1, 1, 1, 1, 1}
+    Public Property Pan As Single() = {0, 0, 0, 0, 0, 0, 0}
+    Public Property Mute As Boolean() = New Boolean(6) {}
+    Public Property Solo As Boolean() = New Boolean(6) {}
 
     Public Function Gain(k As Integer) As Single
         If Mute(k) Then Return 0
@@ -19,26 +19,27 @@ Public Class MixState
 
     ''' <summary>Repairs values read from a file.</summary>
     Public Sub Fix()
-        If Volume Is Nothing OrElse Volume.Length <> 6 Then Volume = {1, 1, 1, 1, 1, 1}
-        If Pan Is Nothing OrElse Pan.Length <> 6 Then Pan = New Single(5) {}
-        If Mute Is Nothing OrElse Mute.Length <> 6 Then Mute = New Boolean(5) {}
-        If Solo Is Nothing OrElse Solo.Length <> 6 Then Solo = New Boolean(5) {}
-        For i = 0 To 5
+        If Volume Is Nothing OrElse Volume.Length <> 7 Then Volume = {1, 1, 1, 1, 1, 1, 1}
+        If Pan Is Nothing OrElse Pan.Length <> 7 Then Pan = New Single(6) {}
+        If Mute Is Nothing OrElse Mute.Length <> 7 Then Mute = New Boolean(6) {}
+        If Solo Is Nothing OrElse Solo.Length <> 7 Then Solo = New Boolean(6) {}
+        For i = 0 To 6
             Volume(i) = If(Single.IsFinite(Volume(i)), Math.Clamp(Volume(i), 0F, 1.5F), 1.0F)
             Pan(i) = If(Single.IsFinite(Pan(i)), Math.Clamp(Pan(i), -1.0F, 1.0F), 0F)
         Next
     End Sub
 End Class
 
-''' <summary>Mixes the six stems of a song, with loop, metronome, speed and pitch. Used for playing and for exporting.</summary>
+''' <summary>Mixes the tracks of a song, with loop, metronome, speed and pitch. Used for playing and for exporting.</summary>
 Public NotInheritable Class MixEngine
     Implements IDisposable
 
     Private ReadOnly _gate As New Object
-    Private ReadOnly _readers(Stems.Count - 1) As PcmReader
-    Private ReadOnly _gl(Stems.Count - 1) As Single
-    Private ReadOnly _gr(Stems.Count - 1) As Single
-    Private ReadOnly _peak(Stems.Count - 1) As Single
+    Private ReadOnly _readers() As PcmReader
+    Public ReadOnly Tracks As Integer
+    Private ReadOnly _gl(Stems.Tracks - 1) As Single
+    Private ReadOnly _gr(Stems.Tracks - 1) As Single
+    Private ReadOnly _peak(Stems.Tracks - 1) As Single
     Private ReadOnly _stretch As Stretcher
     Private _shorts() As Short = New Short(8191) {}
     Private _pos As Long
@@ -58,8 +59,10 @@ Public NotInheritable Class MixEngine
     Public Property Beats As Long() = Array.Empty(Of Long)()
 
     Public Sub New(files As String())
+        Tracks = files.Length
+        _readers = New PcmReader(Tracks - 1) {}
         Try
-            For i = 0 To Stems.Count - 1
+            For i = 0 To Tracks - 1
                 _readers(i) = New PcmReader(files(i))
             Next
         Catch
@@ -68,7 +71,7 @@ Public NotInheritable Class MixEngine
         End Try
         Frames = _readers.Max(Function(r) r.Frames)
         _stretch = New Stretcher(AddressOf ReadSource)
-        For i = 0 To Stems.Count - 1 : _gl(i) = -1 : Next
+        For i = 0 To Tracks - 1 : _gl(i) = -1 : Next
     End Sub
 
     Public Property Speed As Double
@@ -154,7 +157,7 @@ Public NotInheritable Class MixEngine
     Private Sub MixBlock(buffer() As Single, offset As Integer, n As Integer)
         If _shorts.Length < n * 2 Then _shorts = New Short(n * 2 - 1) {}
         Const k As Single = Pcm.Headroom / 32767.0F
-        For s = 0 To Stems.Count - 1
+        For s = 0 To Tracks - 1
             Dim g = State.Gain(s) * Master
             Dim pan = State.Pan(s)
             Dim tl = g * If(pan > 0, 1 - pan, 1.0F)

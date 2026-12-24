@@ -299,7 +299,7 @@ Public Class ExportDialog
     Private ReadOnly _song As Song, _state As MixState, _speed As Double, _semi As Double
     Private ReadOnly _set As AppSettings
     Private ReadOnly _mode(2) As Btn
-    Private ReadOnly _stems(Stems.Count - 1) As Btn
+    Private ReadOnly _stems() As Btn
     Private ReadOnly _format As New Choice
     Private ReadOnly _tempo As New Btn("", "check")
     Private ReadOnly _folder As Label, _status As Label, _what As Label
@@ -311,6 +311,7 @@ Public Class ExportDialog
 
     Public Sub New(song As Song, state As MixState, speed As Double, semitones As Double, settings As AppSettings)
         MyBase.New(Lang.T("Εξαγωγή", "Export"), 580, 430)
+        _stems = New Btn(song.Files.Count - 1) {}
         _song = song : _state = state.Copy() : _speed = speed : _semi = semitones : _set = settings
         AddLabel(song.Display(), 24, 18, 532, 26, False, 12, True).AutoEllipsis = True
         Dim names = {Lang.T("Χωριστά όργανα", "Separate stems"), Lang.T("Καραόκε", "Karaoke"), Lang.T("Το μιξ μου", "My mix")}
@@ -325,7 +326,7 @@ Public Class ExportDialog
         _what = AddLabel("", 24, 104, 532, 40, True)
         x = Dip(24)
         Dim y = Dip(108)
-        For i = 0 To Stems.Count - 1
+        For i = 0 To _stems.Length - 1
             Dim k = i
             _stems(i) = New Btn(Stems.Name(i), Stems.Ids(i)) With {.Checked = True}
             If x + _stems(i).Width > Dip(556) Then x = Dip(24) : y += Dip(42)
@@ -403,12 +404,13 @@ Public Class ExportDialog
         Dim folder = _folder.Text
         If _kind = 0 Then
             folder = Path.Combine(folder, base)
-            For i = 0 To Stems.Count - 1
+            For i = 0 To _stems.Length - 1
                 If _stems(i).Checked Then jobs.Add(Tuple.Create(Stems.Name(i), Exporter.OnlyStem(i), _song.Title & " – " & Stems.Name(i)))
             Next
         ElseIf _kind = 1 Then
             Dim m As New MixState
             m.Mute(0) = True
+            m.Mute(Stems.Count) = True      ' without the user's own recording
             jobs.Add(Tuple.Create(base & " (" & Lang.T("καραόκε", "karaoke") & ")", m, _song.Title & " (" & Lang.T("καραόκε", "karaoke") & ")"))
         Else
             jobs.Add(Tuple.Create(base & " (mix)", _state, _song.Title & " (mix)"))

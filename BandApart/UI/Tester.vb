@@ -112,16 +112,26 @@ Public Module Tester
             Shot(f, tag & "-0-empty")
             Dim songs = SongLibrary.LoadAll()
             If songs.Count = 0 Then Say(False, "no song in the library") : Return
-            f.TestSelect(0, 9, False)
+            f.TestSelect(0, 9, 0)
             Wait(1500)
             f.TestEngine.LoopStart = 4 * 44100L : f.TestEngine.LoopEnd = 12 * 44100L : f.TestEngine.LoopOn = True
             Shot(f, tag & "-1-mixer")
             f.TestEngine.LoopOn = False
-            f.TestSelect(0, 6, True)
+            f.TestSelect(0, 6, 2)
             Wait(1200)
             Shot(f, tag & "-2-lyrics")
-            f.TestSelect(0, 9, False)
+            f.TestSelect(0, 9, 1)
+            Wait(300)
+            Dim edit = f.TestEdit()
+            Dim clock = Stopwatch.StartNew()
+            While Not edit.IsCompleted AndAlso clock.Elapsed.TotalSeconds < 120 : Wait(50) : End While
+            Dim problem = If(edit.IsCompletedSuccessfully, edit.Result, If(edit.IsFaulted, edit.Exception.ToString(), "editing did not finish"))
+            Say(problem Is Nothing, "editing: " & If(problem, $"all steps in {clock.Elapsed.TotalSeconds:0.0} s"))
+            Wait(1200)
+            Shot(f, tag & "-8-edit")
             f.Size = f.MinimumSize
+            Shot(f, tag & "-9-edit-small")
+            f.TestSelect(0, 9, 0)
             Shot(f, tag & "-3-small")
             ' playing, if there is a sound device
             If NAudio.Wave.WaveInterop.waveOutGetNumDevs() > 0 Then
@@ -136,7 +146,8 @@ Public Module Tester
             End If
             Dim song = songs(0)
             For Each d In {(DirectCast(New SettingsDialog(settings, songs), Form), "4-settings"), (New ExportDialog(song, song.Mix, 0.8, 2, settings), "5-export"),
-                           (New LyricsEditor(Lyrics.ToLrc(song.Lyrics, "", "")), "6-edit"), (New RenameDialog(song), "7-rename")}
+                           (New LyricsEditor(Lyrics.ToLrc(song.Lyrics, "", "")), "6-edit"), (New RenameDialog(song), "7-rename"),
+                           (New EffectDialog(Effect.ById("eq"), song, New Selection With {.From = 0, .UpTo = 44100, .Tracks = New List(Of Integer) From {0}}), "10-eq"), (New EffectDialog(Effect.ById("noise"), song, New Selection With {.From = 0, .UpTo = 44100, .Tracks = New List(Of Integer) From {0}}), "11-noise")}
                 Using d.Item1
                     d.Item1.Show(f)
                     Shot(d.Item1, tag & "-" & d.Item2)

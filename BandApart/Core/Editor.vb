@@ -1,0 +1,436 @@
+Imports System.IO
+Imports System.Text.Json
+Imports System.Threading
+
+''' <summary>A selected part of some tracks, in frames.</summary>
+Public Class Selection
+    Public Property From As Long
+    Public Property UpTo As Long
+    Public Property Tracks As New List(Of Integer)
+
+    Public ReadOnly Property Length As Long
+        Get
+            Return UpTo - From
+        End Get
+    End Property
+End Class
+
+''' <summary>
+''' Cuts, pastes and changes the tracks of a song. Every change writes new files and leaves the old ones alone, so undo only
+''' has to point back to them. The separated originals are never changed or removed.
+''' </summary>
+Public NotInheritable Class SongEditor
+    Private Class Snapshot
+        Public Name As String
+        Public Files As List(Of String)
+        Public Seconds As Double
+        Public Analysis As String
+        Public Lyrics As String
+    End Class
+
+    Public ReadOnly Song As Song
+    Private ReadOnly _undo As New Stack(Of Snapshot)
+    Private ReadOnly _redo As New Stack(Of Snapshot)
+    Private Const Joint As Integer = 220          ' 5 ms cross-fade where two parts meet
+
+    Public Sub New(song As Song)
+        Me.Song = song
+        CleanUp()
+    End Sub
+
+    Public ReadOnly Property UndoName As String
+        Get
+            Return If(_undo.Count = 0, Nothing, _undo.Peek().Name)
+        End Get
+    End Property
+
+    Public ReadOnly Property RedoName As String
+        Get
+            Return If(_redo.Count = 0, Nothing, _redo.Peek().Name)
+        End Get
+    End Property
+
+    Public ReadOnly Property IsChanged As Boolean
+        Get
+            Return Song.Files.Count > Stems.Count OrElse Song.Files.Where(Function(f, i) f <> Stems.Ids(i) & ".pcm").Any()
+        End Get
+    End Property
+
+    ''' <summary>Removes the versions that nothing points to any more. The originals stay.</summary>
+    Public Sub CleanUp()
+        Dim keep = Song.Files.Concat(Stems.Ids.Take(Stems.Count).Select(Function(i) i & ".pcm")).ToHashSet(StringComparer.OrdinalIgnoreCase)
+        For Each s In _undo.Concat(_redo) : keep.UnionWith(s.Files) : Next
+        For Each f In Directory.GetFiles(Song.Folder).Where(Function(n) n.EndsWith(".pcm") OrElse n.EndsWith(".pcm.peaks"))
+            Dim name = Path.GetFileName(f)
+            If name.EndsWith(".peaks") Then name = name.Substring(0, name.Length - 6)
+            If keep.Contains(name) Then Continue For
+            Try
+                File.Delete(f)
+            Catch ex As Exception
+                Log.Write("Old version stays for now: " & name, ex)
+            End Try
+        Next
+    End Sub
+
+    Private Function Take(name As String) As Snapshot
+        Return New Snapshot With {.Name = name, .Files = Song.Files.ToList(), .Seconds = Song.Seconds, .Analysis = JsonSerializer.Serialize(Song.Analysis), .Lyrics = JsonSerializer.Serialize(Song.Lyrics)}
+    End Function
+
+    Private Sub Restore(s As Snapshot)
+        Song.Files = s.Files.ToList()
+        Song.Seconds = s.Seconds
+        Song.Analysis = JsonSerializer.Deserialize(Of SongAnalysis)(s.Analysis)
+        Song.Lyrics = JsonSerializer.Deserialize(Of List(Of LyricLine))(s.Lyrics)
+        Song.Save()
+    End Sub
+
+    Public Sub Undo()
+        If _undo.Count = 0 Then Return
+        Dim s = _undo.Pop()
+        _redo.Push(Take(s.Name))
+        Restore(s)
+    End Sub
+
+    Public Sub Redo()
+        If _redo.Count = 0 Then Return
+        Dim s = _redo.Pop()
+        _undo.Push(Take(s.Name))
+        Restore(s)
+    End Sub
+
+    ''' <summary>All tracks as they came out of the separation. Can be undone. Tempo, chords and lyrics are not touched.</summary>
+    Public Sub Revert(name As String)
+        Commit(name, Sub() Song.Files = Stems.Ids.Take(Stems.Count).Select(Function(i) i & ".pcm").ToList())
+    End Sub
+
+    ''' <summary>Runs one change; if it fails, the song stays as it was.</summary>
+    Private Sub Commit(name As String, change As Action)
+        Dim before = Take(name)
+        Try
+            change()
+            Song.Seconds = Song.Files.Max(Function(f) New FileInfo(Path.Combine(Song.Folder, f)).Length \ 4) / CDbl(Pcm.Rate)
+            If Song.Seconds < 0.5 Then Throw New InvalidOperationException(Lang.T("Δεν μπορεί να σβηστεί ολόκληρο το τραγούδι.", "The whole song cannot be deleted."))
+            Song.Save()
+        Catch
+            Song.Files = before.Files
+            Song.Seconds = before.Seconds
+            Song.Analysis = JsonSerializer.Deserialize(Of SongAnalysis)(before.Analysis)
+            Song.Lyrics = JsonSerializer.Deserialize(Of List(Of LyricLine))(before.Lyrics)
+            CleanUp()
+            Throw
+        End Try
+        _undo.Push(before)
+        _redo.Clear()
+        CleanUp()
+    End Sub
+
+    Private Function NewFile(track As Integer) As String
+        Return Path.Combine(Song.Folder, Stems.Ids(track) & "." & Guid.NewGuid().ToString("N").Substring(0, 10) & ".pcm")
+    End Function
+
+    Private Function Length(track As Integer) As Long
+        Return New FileInfo(Song.TrackFile(track)).Length \ 4
+    End Function
+
+    Private Function CoversAll(tracks As IEnumerable(Of Integer)) As Boolean
+        Return tracks.Distinct().Count() = Song.Files.Count
+    End Function
+
+    ' ---------- raw audio ----------
+
+    ''' <summary>Copies frames as they are; past the end of the file it writes silence.</summary>
+    Private Shared Sub CopyFrames(src As FileStream, dst As Stream, from As Long, count As Long, ct As CancellationToken)
+        Dim buf(1048575) As Byte
+        src.Position = Math.Min(from * 4, src.Length)
+        Dim left = count * 4
+        While left > 0
+            ct.ThrowIfCancellationRequested()
+            Dim want = CInt(Math.Min(left, buf.Length))
+            Dim got = src.Read(buf, 0, want)
+            If got < want Then Array.Clear(buf, got, want - got)
+            dst.Write(buf, 0, want)
+            left -= want
+        End While
+    End Sub
+
+    Private Shared Function OpenRead(file As String) As FileStream
+        Return New FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite Or FileShare.Delete, 1 << 16)
+    End Function
+
+    ''' <summary>Reads part of a track as separate channels.</summary>
+    Public Shared Sub ReadPart(file As String, from As Long, count As Integer, ByRef left() As Single, ByRef right() As Single)
+        Dim l(count - 1) As Single, r(count - 1) As Single
+        Dim buf(131071) As Short
+        Const k As Single = Pcm.Headroom / 32767.0F
+        Using rd As New PcmReader(file)
+            Dim p = 0
+            While p < count
+                Dim n = Math.Min(65536, count - p)
+                rd.Read(from + p, buf, n)
+                For i = 0 To n - 1
+                    l(p + i) = buf(i * 2) * k
+                    r(p + i) = buf(i * 2 + 1) * k
+                Next
+                p += n
+            End While
+        End Using
+        left = l
+        right = r
+    End Sub
+
+    ''' <summary>New version of a track: everything before "from", then the new sound, then everything after "upTo".</summary>
+    Private Sub Rebuild(track As Integer, from As Long, upTo As Long, left() As Single, right() As Single, ct As CancellationToken)
+        Dim target = NewFile(track)
+        Dim total = Length(track)
+        Using src = OpenRead(Song.TrackFile(track)), dst As New FileStream(target, FileMode.CreateNew)
+            CopyFrames(src, dst, 0, from, ct)
+            If left IsNot Nothing Then PcmWriter.WriteTo(dst, left, right, 0, left.Length)
+            If upTo < total Then CopyFrames(src, dst, upTo, total - upTo, ct)
+            If dst.Length = 0 Then dst.Write(New Byte(3) {}, 0, 4)     ' an empty file can't be opened for playing
+        End Using
+        Song.Files(track) = Path.GetFileName(target)
+    End Sub
+
+    Private Shared Function CrossFade(l1() As Single, l2() As Single) As Single()
+        Dim r(l1.Length - 1) As Single
+        For i = 0 To r.Length - 1
+            Dim g = CSng((i + 1) / (r.Length + 1))
+            r(i) = l1(i) * (1 - g) + l2(i) * g
+        Next
+        Return r
+    End Function
+
+    ' ---------- cut, copy, paste ----------
+
+    Public Shared ReadOnly Property ClipFolder As String
+        Get
+            Return Path.Combine(Paths.BaseDir, "library", ".clipboard")
+        End Get
+    End Property
+
+    Public Shared Function ClipTracks() As List(Of Integer)
+        If Not Directory.Exists(ClipFolder) Then Return New List(Of Integer)
+        Return Enumerable.Range(0, Stems.Tracks).Where(Function(k) File.Exists(Path.Combine(ClipFolder, Stems.Ids(k) & ".clip"))).ToList()
+    End Function
+
+    Public Sub Copy(sel As Selection, ct As CancellationToken)
+        Directory.CreateDirectory(ClipFolder)
+        For Each f In Directory.GetFiles(ClipFolder) : File.Delete(f) : Next
+        For Each k In sel.Tracks
+            Using src = OpenRead(Song.TrackFile(k)), dst As New FileStream(Path.Combine(ClipFolder, Stems.Ids(k) & ".clip"), FileMode.Create)
+                CopyFrames(src, dst, sel.From, sel.Length, ct)
+            End Using
+        Next
+    End Sub
+
+    ''' <summary>Takes the part out; what follows moves forward. With all tracks selected, beats, chords and lyrics move too.</summary>
+    Public Sub Delete(sel As Selection, name As String, ct As CancellationToken)
+        Commit(name,
+            Sub()
+                For Each k In sel.Tracks
+                    Dim total = Length(k)
+                    If sel.From >= total Then Continue For
+                    Dim z = Math.Min(sel.UpTo, total)
+                    Dim n = CInt(Math.Min(Joint, Math.Min(sel.From, total - z)))
+                    If n > 0 Then
+                        Dim al() As Single = Nothing, ar() As Single = Nothing, bl() As Single = Nothing, br() As Single = Nothing
+                        ReadPart(Song.TrackFile(k), sel.From - n, n, al, ar)
+                        ReadPart(Song.TrackFile(k), z - n, n, bl, br)
+                        Rebuild(k, sel.From - n, z, CrossFade(al, bl), CrossFade(ar, br), ct)
+                    Else
+                        Rebuild(k, sel.From, z, Nothing, Nothing, ct)
+                    End If
+                Next
+                If CoversAll(sel.Tracks) Then TimeMap.Remove(Song, sel.From / Pcm.Rate, sel.UpTo / Pcm.Rate)
+            End Sub)
+    End Sub
+
+    ''' <summary>
+    ''' Puts the clipboard at "at". One copied track goes to the given track, several go back to their own tracks.
+    ''' insert = make room for it, otherwise it replaces what is there and nothing moves.
+    ''' </summary>
+    Public Sub Paste(at As Long, track As Integer, insert As Boolean, name As String, ct As CancellationToken)
+        Dim clips = ClipTracks()
+        If clips.Count = 0 Then Return
+        Dim frames = New FileInfo(Path.Combine(ClipFolder, Stems.Ids(clips(0)) & ".clip")).Length \ 4
+        If frames = 0 Then Return
+        Commit(name,
+            Sub()
+                Dim targets As New Dictionary(Of Integer, String)
+                If clips.Count = 1 Then
+                    targets(track) = Path.Combine(ClipFolder, Stems.Ids(clips(0)) & ".clip")
+                Else
+                    For Each k In clips
+                        If k >= Song.Files.Count Then AddRecordingTrack()
+                        targets(k) = Path.Combine(ClipFolder, Stems.Ids(k) & ".clip")
+                    Next
+                End If
+                For Each pair In targets
+                    Dim total = Length(pair.Key)
+                    Dim file = NewFile(pair.Key)
+                    Using src = OpenRead(Song.TrackFile(pair.Key)), clip = OpenRead(pair.Value), dst As New FileStream(file, FileMode.CreateNew)
+                        CopyFrames(src, dst, 0, at, ct)
+                        CopyFrames(clip, dst, 0, frames, ct)
+                        Dim rest = If(insert, at, at + frames)
+                        If rest < total Then CopyFrames(src, dst, rest, total - rest, ct)
+                    End Using
+                    Song.Files(pair.Key) = Path.GetFileName(file)
+                    Smooth(pair.Key, at)
+                    Smooth(pair.Key, at + frames)
+                Next
+                If insert AndAlso CoversAll(targets.Keys) Then TimeMap.Insert(Song, at / Pcm.Rate, frames / CDbl(Pcm.Rate))
+            End Sub)
+    End Sub
+
+    ''' <summary>Dips the sound for 5 ms around a joint, so that it does not click.</summary>
+    Private Sub Smooth(track As Integer, at As Long)
+        Dim total = Length(track)
+        Dim a = Math.Max(0, at - Joint), z = Math.Min(total, at + Joint)
+        If at <= 0 OrElse at >= total Then Return
+        Dim l() As Single = Nothing, r() As Single = Nothing
+        ReadPart(Song.TrackFile(track), a, CInt(z - a), l, r)
+        For i = 0 To l.Length - 1
+            Dim g = CSng(Math.Min(1, Math.Abs(a + i - at) / CDbl(Joint)))
+            l(i) *= g
+            r(i) *= g
+        Next
+        Using dst As New FileStream(Song.TrackFile(track), FileMode.Open, FileAccess.Write, FileShare.Read)
+            dst.Position = a * 4
+            PcmWriter.WriteTo(dst, l, r, 0, l.Length)
+        End Using
+    End Sub
+
+    ' ---------- effects ----------
+
+    ''' <summary>Replaces the selected part with what the effect makes of it. An echo may ring on after the selection.</summary>
+    Public Sub Apply(sel As Selection, fx As Effect, values() As Double, name As String, progress As Action(Of Double), ct As CancellationToken)
+        If sel.Length > 45L * 60 * Pcm.Rate Then Throw New InvalidOperationException(Lang.T("Διάλεξε ως 45 λεπτά τη φορά.", "Choose up to 45 minutes at a time."))
+        Commit(name,
+            Sub()
+                Dim done = 0
+                For Each k In sel.Tracks
+                    ct.ThrowIfCancellationRequested()
+                    Dim total = Length(k)
+                    Dim z = Math.Min(sel.UpTo, total)
+                    If z > sel.From Then
+                        Dim l() As Single = Nothing, r() As Single = Nothing
+                        ReadPart(Song.TrackFile(k), sel.From, CInt(z - sel.From), l, r)
+                        Dim n = l.Length
+                        Dim dl = l, dr = r
+                        fx.Run.Invoke(l, r, values, ct)
+                        If fx.Blend Then BlendEdges(dl, dr, l, r, n, sel.From > 0, z < total)
+                        If l.Length > n Then
+                            ' the ringing is added to what comes next
+                            Dim tl() As Single = Nothing, tr() As Single = Nothing
+                            ReadPart(Song.TrackFile(k), z, l.Length - n, tl, tr)
+                            For i = 0 To tl.Length - 1
+                                l(n + i) += tl(i)
+                                r(n + i) += tr(i)
+                            Next
+                        End If
+                        Rebuild(k, sel.From, sel.From + l.Length, l, r, ct)
+                    End If
+                    done += 1
+                    progress?.Invoke(done / sel.Tracks.Count)
+                Next
+            End Sub)
+    End Sub
+
+    Private Shared Sub BlendEdges(dryL() As Single, dryR() As Single, l() As Single, r() As Single, n As Integer, atStart As Boolean, atEnd As Boolean)
+        If dryL Is l Then Return
+        Dim e = Math.Min(Joint, n \ 2)
+        For i = 0 To e - 1
+            Dim g = CSng((i + 1) / (e + 1))
+            If atStart Then
+                l(i) = dryL(i) * (1 - g) + l(i) * g
+                r(i) = dryR(i) * (1 - g) + r(i) * g
+            End If
+            If atEnd Then
+                Dim j = n - 1 - i
+                l(j) = dryL(j) * (1 - g) + l(j) * g
+                r(j) = dryR(j) * (1 - g) + r(j) * g
+            End If
+        Next
+    End Sub
+
+    ''' <summary>Moves a whole track earlier or later against the others.</summary>
+    Public Sub Shift(track As Integer, milliseconds As Double, name As String, ct As CancellationToken)
+        Dim frames = CLng(Math.Round(milliseconds * Pcm.Rate / 1000))
+        If frames = 0 Then Return
+        Commit(name,
+            Sub()
+                Dim total = Length(track)
+                If -frames >= total Then Throw New InvalidOperationException(Lang.T("Η μετακίνηση είναι μεγαλύτερη από το κανάλι.", "The shift is longer than the track."))
+                Dim target = NewFile(track)
+                Using src = OpenRead(Song.TrackFile(track)), dst As New FileStream(target, FileMode.CreateNew)
+                    If frames > 0 Then CopyFrames(src, dst, total, frames, ct)       ' silence
+                    CopyFrames(src, dst, Math.Max(0, -frames), total - Math.Max(0, -frames), ct)
+                End Using
+                Song.Files(track) = Path.GetFileName(target)
+            End Sub)
+    End Sub
+
+    ' ---------- recording ----------
+
+    Private Sub AddRecordingTrack()
+        If Song.Files.Count > Stems.Count Then Return
+        Dim target = NewFile(Stems.Count)
+        File.WriteAllBytes(target, New Byte(3) {})
+        Song.Files.Add(Path.GetFileName(target))
+    End Sub
+
+    ''' <summary>Puts a recording at its place in the recording track; an earlier take in the same place is replaced.</summary>
+    Public Sub AddRecording(left() As Single, right() As Single, at As Long, name As String, ct As CancellationToken)
+        Dim cut = CInt(Math.Max(0, -at))
+        If left.Length - cut < Pcm.Rate \ 10 Then Throw New InvalidOperationException(Lang.T("Η ηχογράφηση είναι πολύ σύντομη.", "The recording is too short."))
+        Dim l = left.Skip(cut).ToArray(), r = right.Skip(cut).ToArray()
+        Dim e = Math.Min(Joint, l.Length \ 2)
+        For i = 0 To e - 1
+            Dim g = CSng(i / e)
+            l(i) *= g : r(i) *= g
+            l(l.Length - 1 - i) *= g : r(r.Length - 1 - i) *= g
+        Next
+        Commit(name,
+            Sub()
+                AddRecordingTrack()
+                Dim start = Math.Max(0, at)
+                Rebuild(Stems.Count, start, start + l.Length, l, r, ct)
+            End Sub)
+    End Sub
+End Class
+
+''' <summary>Keeps beats, chords and lyrics in step when time is taken out of or put into the song.</summary>
+Public Module TimeMap
+    Public Sub Remove(song As Song, a As Double, b As Double)
+        Dim gone = b - a
+        Dim map = Function(t As Double) If(t <= a, t, If(t >= b, t - gone, a))
+        song.Analysis.Beats = song.Analysis.Beats.Where(Function(t) t < a OrElse t >= b).Select(map).ToList()
+        For Each c In song.Analysis.Chords : c.Start = map(c.Start) : c.Finish = map(c.Finish) : Next
+        song.Analysis.Chords.RemoveAll(Function(c) c.Finish - c.Start < 0.05)
+        For Each l In song.Lyrics
+            l.Words.RemoveAll(Function(w) (w.Start + w.Finish) / 2 >= a AndAlso (w.Start + w.Finish) / 2 < b)
+        Next
+        song.Lyrics.RemoveAll(Function(l) l.Words.Count = 0)
+        MapLyrics(song, map)
+    End Sub
+
+    Public Sub Insert(song As Song, at As Double, length As Double)
+        Dim map = Function(t As Double) If(t < at, t, t + length)
+        song.Analysis.Beats = song.Analysis.Beats.Select(map).ToList()
+        For Each c In song.Analysis.Chords
+            Dim s = map(c.Start)
+            ' a chord that is interrupted ends where the new part begins
+            c.Finish = If(c.Start < at AndAlso c.Finish > at, at, map(c.Finish))
+            c.Start = s
+        Next
+        MapLyrics(song, map)
+    End Sub
+
+    Private Sub MapLyrics(song As Song, map As Func(Of Double, Double))
+        For Each l In song.Lyrics
+            For Each w In l.Words : w.Start = map(w.Start) : w.Finish = Math.Max(map(w.Finish), w.Start + 0.02) : Next
+            l.Start = l.Words.First().Start
+            l.Finish = l.Words.Last().Finish
+        Next
+    End Sub
+End Module

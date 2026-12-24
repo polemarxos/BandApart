@@ -2,6 +2,7 @@ Imports System.IO
 Imports System.Threading
 Imports Xunit
 
+<Collection("files")>
 Public Class CoreTests
     Private Shared Function Noise(n As Integer, seed As Integer) As Single()
         Dim r As New Random(seed)
@@ -89,7 +90,7 @@ Public Class CoreTests
 
     Private Shared Function MakeStems(frames As Integer, value As Func(Of Integer, Integer, Single)) As String()
         Dim d = TempDir()
-        Dim files = Stems.Ids.Select(Function(k) Path.Combine(d, k & ".pcm")).ToArray()
+        Dim files = Stems.Ids.Take(6).Select(Function(k) Path.Combine(d, k & ".pcm")).ToArray()
         For s = 0 To 5
             Dim x(frames - 1) As Single
             Dim k = s
@@ -258,6 +259,7 @@ Public Class CoreTests
 End Class
 
 ''' <summary>End-to-end checks with real models; they run only when BANDAPART_IT names a folder with models and a song.</summary>
+<Collection("files")>
 Public Class RealTests
     Private Shared ReadOnly Root As String = Environment.GetEnvironmentVariable("BANDAPART_IT")
 
@@ -298,4 +300,210 @@ Public Class RealTests
         Dim l = Await Lyrics.TranscribeAsync(s.StemFiles()(0), "el", False, Nothing, CancellationToken.None)
         File.WriteAllText(Path.Combine(Root, "lyrics.lrc"), Lyrics.ToLrc(l, s.Title, s.Artist))
     End Function
+End Class
+
+<Collection("files")>
+Public Class EditorTests
+    Private Const R As Integer = 44100
+
+    ''' track k holds the value (k+1)/100 * (1 + second/10): the value tells the track and the second
+    Private Shared Function Value(k As Integer, second As Integer) As Single
+        Return CSng((k + 1) * 0.01 * (1 + second / 10))
+    End Function
+
+    Private Shared Function MakeSong(seconds As Integer) As Song
+        Paths.BaseDir = CoreTests.TempDir()
+        Dim s As New Song With {.Title = "t", .Seconds = seconds, .Folder = Path.Combine(Paths.Library, "song")}
+        Directory.CreateDirectory(s.Folder)
+        For k = 0 To 5
+            Dim x(seconds * R - 1) As Single
+            For i = 0 To x.Length - 1 : x(i) = Value(k, i \ R) : Next
+            Using w As New PcmWriter(s.TrackFile(k)) : w.Write(x, x, 0, x.Length) : End Using
+        Next
+        s.Analysis.Beats = Enumerable.Range(0, seconds).Select(Function(i) CDbl(i)).ToList()
+        s.Analysis.Chords = Enumerable.Range(0, seconds).Select(Function(i) New ChordSpan With {.Start = i, .Finish = i + 1, .Name = "C"}).ToList()
+        s.Lyrics = Enumerable.Range(0, seconds).Select(Function(i) LyricLine.FromText(i + 0.1, i + 0.9, "w" & i)).ToList()
+        s.Save()
+        Return s
+    End Function
+
+    Private Shared Function At(s As Song, k As Integer, second As Double) As Single
+        Dim l() As Single = Nothing, rr() As Single = Nothing
+        SongEditor.ReadPart(s.TrackFile(k), CLng(second * R), 1, l, rr)
+        Return l(0)
+    End Function
+
+    Private Shared Function Sel(a As Double, b As Double, ParamArray tracks As Integer()) As Selection
+        Return New Selection With {.From = CLng(a * R), .UpTo = CLng(b * R), .Tracks = tracks.ToList()}
+    End Function
+
+    Private Shared ReadOnly None As CancellationToken = CancellationToken.None
+
+    <Fact> Public Sub Delete_AllTracks_MovesEverything_AndUndoRestores()
+        Dim s = MakeSong(10), e As New SongEditor(s)
+        Dim before = File.ReadAllBytes(s.TrackFile(2))
+        e.Delete(Sel(3, 5, 0, 1, 2, 3, 4, 5), "del", None)
+        Assert.Equal(8, s.Seconds, 2)
+        Assert.Equal(Value(2, 2), At(s, 2, 2.5), 3)
+        Assert.Equal(Value(2, 5), At(s, 2, 3.5), 3)
+        Assert.Equal({0.0, 1, 2, 3, 4, 5, 6, 7}, s.Analysis.Beats)
+        Assert.Equal(8, s.Analysis.Chords.Count)
+        Assert.Equal({"w2", "w5"}, s.Lyrics.Skip(2).Take(2).Select(Function(l) l.Text()))
+        Assert.Equal(3.1, s.Lyrics(3).Start, 3)
+        Assert.Equal("del", e.UndoName)
+        e.Undo()
+        Assert.Equal(before, File.ReadAllBytes(s.TrackFile(2)))
+        Assert.Equal(10, s.Lyrics.Count)
+        Assert.Equal(10, s.Seconds, 2)
+        e.Redo()
+        Assert.Equal(8, s.Seconds, 2)
+        Dim again = SongLibrary.LoadAll().Single()
+        Assert.Equal(s.Files, again.Files)
+        Assert.True(e.IsChanged)
+        e.Revert("orig")
+        Assert.Equal(before, File.ReadAllBytes(s.TrackFile(2)))
+    End Sub
+
+    <Fact> Public Sub Delete_OneTrack_LeavesTheOthersAndTheTimes()
+        Dim s = MakeSong(6), e As New SongEditor(s)
+        e.Delete(Sel(1, 2, 1), "x", None)
+        Assert.Equal(Value(1, 2), At(s, 1, 1.5), 3)
+        Assert.Equal(Value(0, 1), At(s, 0, 1.5), 3)
+        Assert.Equal(6, s.Analysis.Beats.Count)
+        Assert.Equal(6, s.Seconds, 2)
+        Using m As New MixEngine(s.StemFiles())      ' tracks of different length play together
+            Assert.Equal(6L * R, m.Frames)
+        End Using
+    End Sub
+
+    <Fact> Public Sub Delete_Everything_IsRefusedAndNothingChanges()
+        Dim s = MakeSong(3), e As New SongEditor(s)
+        Dim files = s.Files.ToList()
+        Assert.Throws(Of InvalidOperationException)(Sub() e.Delete(Sel(0, 3, 0, 1, 2, 3, 4, 5), "x", None))
+        Assert.Equal(files, s.Files)
+        Assert.Null(e.UndoName)
+        Assert.Equal(6, Directory.GetFiles(s.Folder, "*.pcm").Length)
+        Assert.Equal(3, s.Analysis.Beats.Count)
+    End Sub
+
+    <Fact> Public Sub Paste_InsertAndOver()
+        Dim s = MakeSong(6), e As New SongEditor(s)
+        e.Copy(Sel(4, 5, 0), None)
+        e.Paste(1L * R, 3, True, "p", None)
+        Assert.Equal(Value(0, 4), At(s, 3, 1.5), 3)
+        Assert.Equal(Value(3, 1), At(s, 3, 2.5), 3)
+        Assert.Equal(7, s.Seconds, 2)
+        Assert.Equal(6, s.Analysis.Beats.Count)
+        e.Undo()
+        e.Paste(1L * R, 3, False, "p", None)
+        Assert.Equal(Value(0, 4), At(s, 3, 1.5), 3)
+        Assert.Equal(Value(3, 2), At(s, 3, 2.5), 3)
+        Assert.Equal(6, s.Seconds, 2)
+        e.Copy(Sel(0, 2, 0, 1, 2, 3, 4, 5), None)
+        e.Paste(6L * R, 0, True, "p", None)          ' at the very end
+        Assert.Equal(8, s.Seconds, 2)
+        Assert.Equal(Value(5, 1), At(s, 5, 7.5), 3)
+        e.Paste(3L * R, 0, True, "p", None)
+        Assert.Equal(10, s.Seconds, 2)
+        Assert.Contains(5.0, s.Analysis.Beats)
+        Assert.Equal(5.1, s.Lyrics(3).Start, 3)
+        Assert.Single(SongLibrary.LoadAll())          ' the clipboard folder is not a song
+    End Sub
+
+    <Fact> Public Sub Recording_GoesToItsOwnTrack()
+        Dim s = MakeSong(4), e As New SongEditor(s)
+        Dim x = Enumerable.Repeat(0.5F, R).ToArray()
+        e.AddRecording(x, x, 2L * R, "rec", None)
+        Assert.Equal(7, s.Files.Count)
+        Assert.Equal(0F, At(s, 6, 1.5), 3)
+        Assert.Equal(0.5F, At(s, 6, 2.5), 3)
+        e.AddRecording(x, x, -R \ 2, "rec", None)     ' started before the song did
+        Assert.Equal(0.5F, At(s, 6, 0.25), 3)
+        Assert.Equal(0F, At(s, 6, 0.75), 3)
+        Assert.Equal(0.5F, At(s, 6, 2.5), 3)
+        e.Shift(6, 500, "s", None)
+        Assert.Equal(0F, At(s, 6, 2.2), 3)
+        Assert.Equal(0.5F, At(s, 6, 3.2), 3)
+        e.Shift(6, -500, "s", None)
+        Assert.Equal(0.5F, At(s, 6, 2.2), 3)
+        Using m As New MixEngine(s.StemFiles())
+            Assert.Equal(7, m.Tracks)
+        End Using
+        For i = 1 To 4 : e.Undo() : Next
+        Assert.Equal(6, s.Files.Count)
+        Assert.Throws(Of InvalidOperationException)(Sub() e.AddRecording({0F}, {0F}, 0, "rec", None))
+    End Sub
+
+    <Fact> Public Sub Effects_ChangeOnlyTheSelection()
+        For Each fx In Effect.All()
+            Dim s = MakeSong(6), e As New SongEditor(s)
+            Dim outside = At(s, 1, 0.5), other = File.ReadAllBytes(s.TrackFile(0))
+            e.Apply(Sel(1, 3, 1), fx, fx.Params.Select(Function(p) p.Start).ToArray(), fx.Name, Nothing, None)
+            Assert.Equal(outside, At(s, 1, 0.5))
+            Assert.Equal(other, File.ReadAllBytes(s.TrackFile(0)))
+            Assert.Equal(6, s.Seconds, 2)
+            e.Undo()
+            Assert.False(e.IsChanged)
+        Next
+    End Sub
+
+    Private Shared Function Sine(hz As Double, level As Double, n As Integer) As Single()
+        Return Enumerable.Range(0, n).Select(Function(i) CSng(level * Math.Sin(2 * Math.PI * hz * i / R))).ToArray()
+    End Function
+
+    Private Shared Function Rms(x() As Single, Optional a As Integer = 0, Optional z As Integer = -1) As Double
+        If z < 0 Then z = x.Length
+        Return Math.Sqrt(x.Skip(a).Take(z - a).Average(Function(v) CDbl(v) * v))
+    End Function
+
+    <Theory, InlineData(80.0, 0), InlineData(1000.0, 2), InlineData(16000.0, 4)>
+    Public Sub Eq_ChangesItsOwnBand(hz As Double, band As Integer)
+        For Each db In {6.0, -6.0}
+            Dim x = Sine(hz, 0.2, R), y = Sine(hz, 0.2, R)
+            Dim v(4) As Double
+            v(band) = db
+            Dsp.Equalize(x, y, v, None)
+            Dim got = 20 * Math.Log10(Rms(x, 8000) / (0.2 / Math.Sqrt(2)))
+            Assert.InRange(got / db, If(band = 2, 0.95, 0.45), 1.05)
+            Dim far = Sine(If(band = 4, 200, 12000), 0.2, R), f2 = CType(far.Clone(), Single())
+            If band <> 2 Then
+                Dsp.Equalize(far, f2, v, None)
+                Assert.InRange(20 * Math.Log10(Rms(far, 8000) / (0.2 / Math.Sqrt(2))), -0.6, 0.6)
+            End If
+        Next
+    End Sub
+
+    <Fact> Public Sub Denoise_RemovesHiss_KeepsMusic()
+        Dim rnd As New Random(3)
+        Dim n = R * 6
+        Dim hiss = Enumerable.Range(0, n).Select(Function(i) CSng((rnd.NextDouble() - 0.5) * 0.02)).ToArray()
+        Dim tone = Sine(440, 0.3, n)
+        For i = 0 To n - 1 : If (i \ R) Mod 2 = 0 Then tone(i) = 0
+        Next
+        Dim x = hiss.Select(Function(h, i) h + tone(i)).ToArray(), y = CType(x.Clone(), Single())
+        Dsp.Denoise(x, y, {20, 2.2}, None)
+        Assert.Equal(n, x.Length)
+        Assert.InRange(20 * Math.Log10(Rms(x, R \ 4, R * 3 \ 4) / Rms(hiss)), -30.0, -14.0)
+        Assert.InRange(20 * Math.Log10(Rms(x, R + 9000, 2 * R - 9000) / (0.3 / Math.Sqrt(2))), -0.5, 0.3)
+    End Sub
+
+    <Fact> Public Sub Compressor_Normalize_Echo_Reverb()
+        Dim a = Sine(500, 0.8, R), b = CType(a.Clone(), Single())
+        Dsp.Compress(a, b, {-20, 4, 0}, None)
+        Dim want = -20 + (20 * Math.Log10(0.8) + 20) / 4
+        Assert.InRange(20 * Math.Log10(a.Skip(R \ 2).Max()), want - 1, want + 1.5)
+        a = Sine(500, 0.1, R) : b = CType(a.Clone(), Single())
+        Dsp.Normalize(a, b, {-1}, None)
+        Assert.Equal(Math.Pow(10, -1 / 20), a.Max(), 2)
+        a = New Single(999) {} : a(0) = 1 : b = CType(a.Clone(), Single())
+        Dsp.Echo(a, b, {100, 50, 50}, None)
+        Assert.Equal(0.5F, a(4410), 3)
+        Assert.Equal(0.25F, a(8820), 3)
+        a = Sine(300, 0.5, R) : b = CType(a.Clone(), Single())
+        Dsp.Reverb(a, b, {50, 100}, None)
+        Assert.True(a.Length > R * 2)
+        Assert.All(a, Sub(v) Assert.InRange(v, -1.9F, 1.9F))
+        Assert.True(Rms(a, R + 2000, R + 12000) > 0.005)
+        Assert.InRange(Rms(a, a.Length - 400), 0, 0.001)
+    End Sub
 End Class

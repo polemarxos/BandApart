@@ -22,6 +22,20 @@ Public NotInheritable Class PcmWriter
         _fs = New FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 20)
     End Sub
 
+    ''' <summary>The same format into a file that is already open.</summary>
+    Public Shared Sub WriteTo(target As Stream, left() As Single, right() As Single, offset As Integer, frames As Integer)
+        Dim bytes(131071) As Byte
+        Dim p = 0
+        For i = offset To offset + frames - 1
+            Dim a = CInt(ToShort(left(i))), b = CInt(ToShort(right(i)))
+            bytes(p) = CByte(a And 255) : bytes(p + 1) = CByte((a >> 8) And 255)
+            bytes(p + 2) = CByte(b And 255) : bytes(p + 3) = CByte((b >> 8) And 255)
+            p += 4
+            If p = bytes.Length Then target.Write(bytes, 0, p) : p = 0
+        Next
+        If p > 0 Then target.Write(bytes, 0, p)
+    End Sub
+
     ''' <summary>Writes frames of separate left/right data.</summary>
     Public Sub Write(left() As Single, right() As Single, offset As Integer, frames As Integer)
         If frames <= 0 Then Return
