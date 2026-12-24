@@ -31,8 +31,21 @@ Public Module Tester
                              Await Downloader.EnsureAsync({"ffmpeg", "onnxruntime", "directml", spec.AssetId}, Nothing, CancellationToken.None)
                              Say(Asset.Missing({"ffmpeg", "onnxruntime", "directml", spec.AssetId}).Count = 0, "tools downloaded")
                              Dim t = Stopwatch.StartNew()
-                             done = Await Job.SeparateAsync(song, spec, gpuIndex, Nothing, CancellationToken.None)
+                             done = Await Job.SeparateAsync(song, spec, False, gpuIndex, Nothing, CancellationToken.None)
                              Say(done.StemFiles().All(Function(f) New FileInfo(f).Length = CLng(Math.Round(done.Seconds * Pcm.Rate)) * 4), $"separated {done.Seconds:0.0} s in {t.Elapsed.TotalSeconds:0.0} s with {spec.Id} on {gpuIndex}; {done.Analysis.Bpm} BPM, {done.Analysis.Key}, {done.Analysis.Chords.Count} chords")
+                             Dim voice = opts.FirstOrDefault(Function(o) o.StartsWith("voice:"))
+                             If voice IsNot Nothing Then
+                                 ' the same song again with the vocals model first, and both against the real voice
+                                 Dim real = Path.Combine(_out, "voice.f32")
+                                 Await Ffmpeg.DecodeAsync(voice.Substring(6), real, CancellationToken.None)
+                                 Dim plain = Quality(real, done.StemFiles()(0))
+                                 Await Downloader.EnsureAsync({ModelSpec.VocalsFirst.AssetId}, Nothing, CancellationToken.None)
+                                 t.Restart()
+                                 done = Await Job.SeparateAsync(song, spec, True, gpuIndex, Nothing, CancellationToken.None)
+                                 Dim better = Quality(real, done.StemFiles()(0))
+                                 File.Delete(real)
+                                 Say(done.Warning = "" AndAlso better.Item1 > plain.Item1, $"vocals in {t.Elapsed.TotalSeconds:0} s: SDR {plain.Item1:0.0} -> {better.Item1:0.0} dB, piano before the voice starts {plain.Item2:0} -> {better.Item2:0} dB; {done.ModelName}")
+                             End If
                              For Each f In {"mp3", "flac", "wav"}
                                  Dim target = Path.Combine(_out, "karaoke." & f)
                                  Dim m As New MixState
@@ -51,6 +64,7 @@ Public Module Tester
         Catch ex As Exception
             Say(False, ex.ToString())
         End Try
+        If opts.Contains("nowindows") Then Return If(_failed = 0, 0, 2)
         For Each look In {(True, True), (False, False)}
             Theme.Dark = look.Item1
             Lang.Greek = look.Item2
@@ -62,6 +76,24 @@ Public Module Tester
             End Try
         Next
         Return If(_failed = 0, 0, 2)
+    End Function
+
+    ''' <summary>Item1: how close the vocals are to the real voice. Item2: how loud they are in the first 1.5 s, where nobody speaks.</summary>
+    Private Function Quality(real As String, vocals As String) As Tuple(Of Double, Double)
+        Using a As New FloatReader(real), b As New PcmReader(vocals)
+            Dim n = CInt(Math.Min(a.Frames, b.Frames))
+            Dim l(n - 1) As Single, r(n - 1) As Single, v(n * 2 - 1) As Short
+            a.Read(0, l, r, n)
+            b.Read(0, v, n)
+            Dim sig = 0.0, err = 0.0, quiet = 0.0
+            For i = 0 To n - 1
+                Dim x = v(i * 2) / 32767.0 * Pcm.Headroom
+                sig += l(i) * l(i)
+                err += (x - l(i)) * (x - l(i))
+                If i < 66150 Then quiet += x * x
+            Next
+            Return Tuple.Create(10 * Math.Log10(sig / err), 10 * Math.Log10(quiet / 66150 + 0.0000000001))
+        End Using
     End Function
 
     Private Sub Wait(ms As Integer)
@@ -122,6 +154,7 @@ Public Module Tester
             Shot(f, tag & "-2-lyrics")
             f.TestSelect(0, 9, 1)
             Wait(300)
+            Say(f.TestPractice(), "practice on and off leaves no trace")
             Dim edit = f.TestEdit()
             Dim clock = Stopwatch.StartNew()
             While Not edit.IsCompleted AndAlso clock.Elapsed.TotalSeconds < 120 : Wait(50) : End While

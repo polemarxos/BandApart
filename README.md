@@ -15,7 +15,7 @@ Everything runs on your own computer: no account, no uploads, no subscription. B
 
 - **Separate** – drop MP3, FLAC, WAV, M4A, OGG or video files (or a whole folder) on the window.
 - **Mix** – volume, mute, solo and left/right for every instrument, with waveforms.
-- **Practise** – loop a part, slow it down without changing the pitch, change the key, play with a metronome, or let the loop get faster by itself.
+- **Practise** – loop a part, slow it down without changing the pitch, change the key, play with a metronome. **Practice** loops a part slowly and makes it a little faster each time; a second click puts everything back.
 - **Edit** – select a part of one instrument or of all, then cut, copy, paste, delete or silence it, with undo. Effects with preview: fades, volume, normalize, noise removal, equalizer, compressor, reverb, echo. The separated originals are always kept.
 - **Record** – sing or play along; the microphone goes to its own track, lined up with the song.
 - **See the music** – tempo, key and chords along the song. Chords follow when you change the pitch.
@@ -39,6 +39,7 @@ Everything runs on your own computer: no account, no uploads, no subscription. B
 |---|---|---|---|
 | BS-RoFormer SW | 676 MB | 8 GB | best quality |
 | BS-RoFormer SW Lite | 336 MB | 4 GB | same network in shorter pieces |
+| Mel-RoFormer (clean vocals) | 909 MB | 11 GB | optional first step: takes the vocals out before the instruments are split |
 | Demucs 6s | 272 MB | 2 GB, or no graphics card | fast; piano is its weak point |
 
 BandApart picks one by your graphics card; you can choose another in the settings. It uses DirectML, so NVIDIA, AMD and Intel cards work.
@@ -56,6 +57,7 @@ BandApart is MIT. It downloads these from their own pages and checks each file's
 - [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT) and [DirectML](https://www.nuget.org/packages/Microsoft.AI.DirectML) (Microsoft licence)
 - [FFmpeg](https://ffmpeg.org) (GPL build from [imageio-ffmpeg](https://pypi.org/project/imageio-ffmpeg/)), run as a separate program
 - [Demucs](https://github.com/facebookresearch/demucs) (MIT)
+- [Mel-Band RoFormer vocals](https://huggingface.co/KimberleyJSN/melbandroformer) by Kimberley Jensen (MIT)
 - [Whisper](https://github.com/openai/whisper) (MIT) through [Whisper.net](https://github.com/sandrohanea/whisper.net) (MIT)
 - BS-RoFormer SW: the architecture is open, but **the trained weights were published without a stated licence**. They are not part of BandApart. Use them privately, or choose Demucs in the settings.
 

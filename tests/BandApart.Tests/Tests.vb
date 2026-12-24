@@ -22,7 +22,7 @@ Public Class CoreTests
     End Sub
 
     <Fact> Public Sub Windows_CoverTheWholeSong()
-        For Each m In ModelSpec.All
+        For Each m In ModelSpec.All.Append(ModelSpec.VocalsFirst)
             Dim w = Separator.MakeWindow(m.Chunk, m.Fade)
             For Each frames In {1L, 44100L, CLng(m.HopLength), CLng(m.HopLength) + 1, 10000019L}
                 Dim n = m.ChunkCount(frames)
@@ -99,6 +99,34 @@ Public Class CoreTests
         Next
         Return files
     End Function
+
+    <Fact> Public Sub CleanVocals_SubtractAndAdd()
+        Dim d = TempDir(), raw = Path.Combine(d, "a.f32"), voc = Path.Combine(d, "v.pcm"), rest = Path.Combine(d, "r.f32")
+        Dim n = 70000
+        Dim song = Noise(n * 2, 5)
+        Dim bytes(n * 8 - 1) As Byte
+        Buffer.BlockCopy(song, 0, bytes, 0, bytes.Length)
+        File.WriteAllBytes(raw, bytes)
+        Dim v = Noise(n, 6)
+        Using w As New PcmWriter(voc) : w.Write(v, v, 0, n) : End Using
+        Separator.Subtract(raw, voc, rest, CancellationToken.None)
+        Using r As New FloatReader(rest)
+            Assert.Equal(CLng(n), r.Frames)
+            Dim a(n - 1) As Single, b(n - 1) As Single
+            r.Read(0, a, b, n)
+            For i = 0 To n - 1 Step 11 : Assert.InRange(a(i) - (song(i * 2) - v(i)), -0.0001F, 0.0001F) : Next
+        End Using
+        Separator.AddTo(voc, voc, CancellationToken.None)
+        Using r As New PcmReader(voc)
+            Dim s(n * 2 - 1) As Short
+            r.Read(0, s, n)
+            For i = 0 To n - 1 Step 11 : Assert.InRange(s(i * 2) / 32767.0F * Pcm.Headroom - 2 * v(i), -0.0002F, 0.0002F) : Next
+        End Using
+        Assert.False(ModelSpec.UseVocalsFirst("auto", 8))
+        Assert.True(ModelSpec.UseVocalsFirst("auto", 15.9))
+        Assert.False(ModelSpec.UseVocalsFirst("off", 24))
+        Assert.True(ModelSpec.UseVocalsFirst("on", 0))
+    End Sub
 
     <Fact> Public Sub Mixer_MuteSoloVolumeLoopSeek()
         Using e As New MixEngine(MakeStems(44100, Function(s, i) CSng(0.05 * (s + 1))))
@@ -269,7 +297,7 @@ Public Class RealTests
         Paths.BaseDir = Path.Combine(Root, "home")
         Ffmpeg.ExePath = "ffmpeg"
         Dim clock = Stopwatch.StartNew()
-        Dim s = Await Job.SeparateAsync(Environment.GetEnvironmentVariable("BANDAPART_SONG"), ModelSpec.ById(id), -1, Sub(p) File.AppendAllText(Path.Combine(Root, "progress.log"), $"{clock.Elapsed.TotalSeconds:0.0} {p.Stage} {p.Fraction:0.00} {p.Detail}" & vbLf), CancellationToken.None)
+        Dim s = Await Job.SeparateAsync(Environment.GetEnvironmentVariable("BANDAPART_SONG"), ModelSpec.ById(id), False, -1, Sub(p) File.AppendAllText(Path.Combine(Root, "progress.log"), $"{clock.Elapsed.TotalSeconds:0.0} {p.Stage} {p.Fraction:0.00} {p.Detail}" & vbLf), CancellationToken.None)
         File.WriteAllText(Path.Combine(Root, id & ".txt"), s.Folder)
     End Function
 

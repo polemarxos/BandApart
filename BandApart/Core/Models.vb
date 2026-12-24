@@ -39,6 +39,21 @@ Public Class ModelSpec
     Public Property Order As StemKind()       ' output order -> stem
     Public Property NeedVramGb As Double      ' for the automatic choice
     Public Property Spectral As Boolean
+    ''' <summary>The song is brought to a standard level before the network hears it.</summary>
+    Public Property Level As Boolean
+
+    ''' <summary>
+    ''' Knows only "voice" and "everything else", and is better at that than the networks for six instruments. It takes the
+    ''' vocals out first; the others then split what is left, so a piano can no longer end up in the vocals.
+    ''' </summary>
+    Public Shared ReadOnly VocalsFirst As New ModelSpec With {.Id = "vocals", .Name = "Mel-RoFormer", .AssetId = "model-vocals", .Chunk = 352800, .HopLength = 176400,
+        .Fade = 88200, .LeadIn = 88200, .Order = {StemKind.Vocals}, .NeedVramGb = 11}
+
+    ''' <summary>setting: auto, on, off.</summary>
+    Public Shared Function UseVocalsFirst(setting As String, vramGb As Double) As Boolean
+        If setting = "on" Then Return True
+        Return setting <> "off" AndAlso vramGb >= VocalsFirst.NeedVramGb
+    End Function
 
     Public Shared ReadOnly All As ModelSpec() = {
         New ModelSpec With {.Id = "sw13", .Name = "BS-RoFormer SW", .AssetId = "model-sw13", .Chunk = 588800, .HopLength = 294400, .Fade = 58880, .LeadIn = 294400,
@@ -46,7 +61,7 @@ Public Class ModelSpec
         New ModelSpec With {.Id = "sw4", .Name = "BS-RoFormer SW Lite", .AssetId = "model-sw4", .Chunk = 176400, .HopLength = 132300, .Fade = 44100, .LeadIn = 44100,
             .Order = {StemKind.Bass, StemKind.Drums, StemKind.Other, StemKind.Vocals, StemKind.Guitar, StemKind.Piano}, .NeedVramGb = 3.5, .Spectral = True},
         New ModelSpec With {.Id = "demucs", .Name = "Demucs 6s", .AssetId = "model-demucs", .Chunk = 343980, .HopLength = 257985, .Fade = 85995, .LeadIn = 0,
-            .Order = {StemKind.Drums, StemKind.Bass, StemKind.Other, StemKind.Vocals, StemKind.Guitar, StemKind.Piano}, .NeedVramGb = 0, .Spectral = False}}
+            .Order = {StemKind.Drums, StemKind.Bass, StemKind.Other, StemKind.Vocals, StemKind.Guitar, StemKind.Piano}, .NeedVramGb = 0, .Spectral = False, .Level = True}}
 
     Public Shared Function ById(id As String) As ModelSpec
         Return All.FirstOrDefault(Function(m) m.Id = id)

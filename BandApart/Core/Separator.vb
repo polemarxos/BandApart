@@ -67,22 +67,23 @@ Public NotInheritable Class Separator
         Return w
     End Function
 
-    ''' <summary>Writes the six stems to the given files (index = StemKind).</summary>
+    ''' <summary>Writes the stems to the given files (index = StemKind; one file for a vocals-only network).</summary>
     Public Sub Run(songFile As String, outFiles As String(), progress As Action(Of Integer, Integer), ct As CancellationToken)
         Using src As New FloatReader(songFile)
             Dim total = src.Frames
+            Dim made = Spec.Order.Length
             Dim mean As Single = 0, std As Single = 1
-            If Not Spec.Spectral Then MeasureLevel(src, mean, std)
+            If Spec.Level Then MeasureLevel(src, mean, std)
 
             Dim chunk = Spec.Chunk, hopLen = Spec.HopLength
             Dim win = MakeWindow(chunk, Spec.Fade)
-            Dim acc(Stems.Count * 2 - 1)() As Single
+            Dim acc(made * 2 - 1)() As Single
             For i = 0 To acc.Length - 1 : acc(i) = New Single(chunk - 1) {} : Next
             Dim weight(chunk - 1) As Single
             Dim left(chunk - 1) As Single, right(chunk - 1) As Single
-            Dim writers(Stems.Count - 1) As PcmWriter
+            Dim writers(made - 1) As PcmWriter
             Try
-                For i = 0 To Stems.Count - 1 : writers(i) = New PcmWriter(outFiles(i)) : Next
+                For i = 0 To made - 1 : writers(i) = New PcmWriter(outFiles(i)) : Next
                 Dim count = Spec.ChunkCount(total)
                 progress?.Invoke(0, count)
                 For c = 0 To count - 1
@@ -111,7 +112,7 @@ Public NotInheritable Class Separator
                     Dim ready = If(last, chunk, hopLen)
                     Dim from = CInt(Math.Clamp(-start, 0L, CLng(ready)))
                     Dim upTo = CInt(Math.Clamp(total - start, 0L, CLng(ready)))
-                    Parallel.For(0, Stems.Count, Sub(k)
+                    Parallel.For(0, made, Sub(k)
                                                      Dim l = acc(k * 2), r = acc(k * 2 + 1)
                                                      For i = from To upTo - 1
                                                          Dim g = 1.0F / weight(i)
@@ -132,6 +133,50 @@ Public NotInheritable Class Separator
                 For Each w In writers : w?.Dispose() : Next
             End Try
         End Using
+    End Sub
+
+    ''' <summary>The song without its vocals, as input for the second network.</summary>
+    Public Shared Sub Subtract(songFile As String, vocalsFile As String, target As String, ct As CancellationToken)
+        Const block As Integer = 65536
+        Dim l(block - 1) As Single, r(block - 1) As Single, v(block * 2 - 1) As Short, mix(block * 2 - 1) As Single, bytes(block * 8 - 1) As Byte
+        Const k As Single = Pcm.Headroom / 32767.0F
+        Using src As New FloatReader(songFile), voc As New PcmReader(vocalsFile), dst As New FileStream(target, FileMode.Create)
+            Dim p = 0L
+            While p < src.Frames
+                ct.ThrowIfCancellationRequested()
+                Dim n = CInt(Math.Min(block, src.Frames - p))
+                src.Read(p, l, r, n)
+                voc.Read(p, v, n)
+                For i = 0 To n - 1
+                    mix(i * 2) = l(i) - v(i * 2) * k
+                    mix(i * 2 + 1) = r(i) - v(i * 2 + 1) * k
+                Next
+                Buffer.BlockCopy(mix, 0, bytes, 0, n * 8)
+                dst.Write(bytes, 0, n * 8)
+                p += n
+            End While
+        End Using
+    End Sub
+
+    ''' <summary>Adds one track to another of the same length.</summary>
+    Public Shared Sub AddTo(target As String, extra As String, ct As CancellationToken)
+        Const block As Integer = 65536
+        Dim a(block * 2 - 1) As Short, b(block * 2 - 1) As Short, bytes(block * 4 - 1) As Byte
+        Dim sumFile = target & ".sum"
+        Using x As New PcmReader(target), y As New PcmReader(extra), dst As New FileStream(sumFile, FileMode.Create)
+            Dim p = 0L
+            While p < x.Frames
+                ct.ThrowIfCancellationRequested()
+                Dim n = CInt(Math.Min(block, x.Frames - p))
+                x.Read(p, a, n)
+                y.Read(p, b, n)
+                For i = 0 To n * 2 - 1 : a(i) = CShort(Math.Clamp(CInt(a(i)) + b(i), -32768, 32767)) : Next
+                Buffer.BlockCopy(a, 0, bytes, 0, n * 4)
+                dst.Write(bytes, 0, n * 4)
+                p += n
+            End While
+        End Using
+        File.Move(sumFile, target, True)
     End Sub
 
     Private Shared Function IsSilent(x() As Single) As Boolean
@@ -186,7 +231,7 @@ Public NotInheritable Class Separator
         End Using
     End Function
 
-    ' ---------- Demucs: sound in, sound out ----------
+    ' ---------- Demucs and Mel-RoFormer: sound in, sound out ----------
 
     Private Function RunWave(left() As Single, right() As Single, mean As Single, std As Single, ct As CancellationToken) As Single()()
         Dim chunk = Spec.Chunk
@@ -195,10 +240,10 @@ Public NotInheritable Class Separator
             x(i) = (left(i) - mean) / std
             x(chunk + i) = (right(i) - mean) / std
         Next
-        Dim res(Stems.Count * 2 - 1)() As Single
+        Dim res(Spec.Order.Length * 2 - 1)() As Single
         Using o = Infer(New List(Of NamedOnnxValue) From {NamedOnnxValue.CreateFromTensor("mix", New DenseTensor(Of Single)(x, {1, 2, chunk}))}, ct)
             Dim y = DirectCast(o.First().Value, DenseTensor(Of Single)).Buffer
-            For s = 0 To Stems.Count - 1
+            For s = 0 To Spec.Order.Length - 1
                 For ch = 0 To 1
                     Dim a = y.Slice((s * 2 + ch) * chunk, chunk).ToArray()
                     For i = 0 To chunk - 1

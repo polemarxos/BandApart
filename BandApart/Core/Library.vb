@@ -20,6 +20,8 @@ Public Class Song
     Public Property Files As List(Of String) = Stems.Ids.Take(Stems.Count).Select(Function(k) k & ".pcm").ToList()
 
     <JsonIgnore> Public Property Folder As String
+    ''' <summary>Something the user should know after the separation.</summary>
+    <JsonIgnore> Public Property Warning As String = ""
 
     Public Function TrackFile(k As Integer) As String
         Return Path.Combine(Folder, Files(k))
@@ -96,7 +98,7 @@ End Class
 
 ''' <summary>The whole way from a file to a song in the library.</summary>
 Public Module Job
-    Public Async Function SeparateAsync(file As String, spec As ModelSpec, gpuIndex As Integer, progress As Action(Of JobProgress), ct As CancellationToken) As Task(Of Song)
+    Public Async Function SeparateAsync(file As String, spec As ModelSpec, vocalsFirst As Boolean, gpuIndex As Integer, progress As Action(Of JobProgress), ct As CancellationToken) As Task(Of Song)
         Dim report = Sub(stage As String, f As Double, detail As String) progress?.Invoke(New JobProgress With {.Stage = stage, .Fraction = f, .Detail = detail})
         report(Lang.T("Ανάγνωση αρχείου", "Reading the file"), 0, "")
         Dim info = Await Ffmpeg.ProbeAsync(file, ct).ConfigureAwait(False)
@@ -113,26 +115,7 @@ Public Module Job
         Try
             Await Ffmpeg.DecodeAsync(file, raw, ct).ConfigureAwait(False)
             song.Seconds = New FileInfo(raw).Length / 8.0 / Pcm.Rate
-            report(Lang.T("Φόρτωση μοντέλου", "Loading the model"), 0.02, spec.Name)
-            Await Task.Run(
-                Sub()
-                    Engines.UseOnnx()
-                    Using sep As New Separator(spec, Asset.ById(spec.AssetId).Target(), gpuIndex)
-                        Dim clock = Stopwatch.StartNew()
-                        Dim firstDone = TimeSpan.Zero
-                        sep.Run(raw, song.StemFiles(),
-                            Sub(done, total)
-                                Dim left = ""
-                                If done = 1 Then firstDone = clock.Elapsed
-                                If done >= 1 AndAlso done < total Then
-                                    ' the first piece also prepares the graphics card, so it does not count once there are more
-                                    Dim per = If(done > 1, (clock.Elapsed - firstDone).TotalSeconds / (done - 1), firstDone.TotalSeconds)
-                                    left = Lang.T("απομένουν ", "") & Fmt.Time(per * (total - done)) & Lang.T("", " left")
-                                End If
-                                report(Lang.T("Διαχωρισμός", "Separating"), 0.03 + 0.89 * done / total, left)
-                            End Sub, ct)
-                    End Using
-                End Sub, ct).ConfigureAwait(False)
+            Await Task.Run(Sub() Split(song, raw, spec, vocalsFirst, gpuIndex, report, ct), ct).ConfigureAwait(False)
             report(Lang.T("Ρυθμός και συγχορδίες", "Tempo and chords"), 0.93, "")
             Try
                 song.Analysis = Await Task.Run(Function() Analyzer.Analyze(song.StemFiles(), ct), ct).ConfigureAwait(False)
@@ -157,9 +140,56 @@ Public Module Job
         End Try
     End Function
 
+    Private Sub Split(song As Song, raw As String, spec As ModelSpec, vocalsFirst As Boolean, gpuIndex As Integer, report As Action(Of String, Double, String), ct As CancellationToken)
+        Engines.UseOnnx()
+        Dim files = song.StemFiles()
+        If vocalsFirst Then
+            Dim clean = Path.Combine(song.Folder, "clean.tmp"), rest = Path.Combine(song.Folder, "rest.f32")
+            Dim ok = False
+            Try
+                RunOne(ModelSpec.VocalsFirst, raw, {clean}, gpuIndex, Lang.T("Φωνή", "Vocals"), 0.02, 0.45, report, ct)
+                ok = True
+            Catch ex As GpuFailedException
+                ' the song can still be split in the usual way
+                Log.Write("The vocals model did not run", ex)
+                song.Warning = Lang.T("Η καθαρή φωνή δεν έγινε, γιατί δεν έφτασε η κάρτα γραφικών. Το τραγούδι χωρίστηκε με τον απλό τρόπο.", "Clean vocals did not run, because the graphics card could not do it. The song was split in the usual way.")
+            End Try
+            If ok Then
+                Separator.Subtract(raw, clean, rest, ct)
+                RunOne(spec, rest, files, gpuIndex, Lang.T("Όργανα", "Instruments"), 0.48, 0.92, report, ct)
+                ' what the second network still takes for a voice was not one for the better network
+                Separator.AddTo(files(StemKind.Other), files(StemKind.Vocals), ct)
+                File.Move(clean, files(StemKind.Vocals), True)
+                File.Delete(rest)
+                song.ModelName = spec.Name & Lang.T(" + καθαρή φωνή", " + clean vocals")
+                Return
+            End If
+        End If
+        RunOne(spec, raw, files, gpuIndex, Lang.T("Διαχωρισμός", "Separating"), 0.02, 0.92, report, ct)
+    End Sub
+
+    Private Sub RunOne(spec As ModelSpec, input As String, files As String(), gpuIndex As Integer, stage As String, from As Double, upTo As Double, report As Action(Of String, Double, String), ct As CancellationToken)
+        report(Lang.T("Φόρτωση μοντέλου", "Loading the model"), from, spec.Name)
+        Using sep As New Separator(spec, Asset.ById(spec.AssetId).Target(), gpuIndex)
+            Dim clock = Stopwatch.StartNew()
+            Dim firstDone = TimeSpan.Zero
+            sep.Run(input, files,
+                Sub(done, total)
+                    Dim left = ""
+                    If done = 1 Then firstDone = clock.Elapsed
+                    If done >= 1 AndAlso done < total Then
+                        ' the first piece also prepares the graphics card, so it does not count once there are more
+                        Dim per = If(done > 1, (clock.Elapsed - firstDone).TotalSeconds / (done - 1), firstDone.TotalSeconds)
+                        left = Lang.T("απομένουν ", "") & Fmt.Time(per * (total - done)) & Lang.T("", " left")
+                    End If
+                    report(stage, from + 0.01 + (upTo - from - 0.01) * done / total, left)
+                End Sub, ct)
+        End Using
+    End Sub
+
     Private Sub CheckSpace(seconds As Double)
-        ' six 16-bit stems plus the decoded song
-        Dim need = CLng(seconds * Pcm.Rate * (6 * 4 + 8)) + (50L << 20)
+        ' the stems, the decoded song, and the song without vocals
+        Dim need = CLng(seconds * Pcm.Rate * (8 * 4 + 16)) + (50L << 20)
         Dim free As Long
         Try
             free = New DriveInfo(Path.GetPathRoot(Path.GetFullPath(Paths.Library))).AvailableFreeSpace

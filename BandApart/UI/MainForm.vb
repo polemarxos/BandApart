@@ -180,7 +180,7 @@ Public Class MainForm
         _back = New Btn("", "back", Look.Ghost) With {.Width = Dip(36)}
         _fwd = New Btn("", "forward", Look.Ghost) With {.Width = Dip(36)}
         _loop = New Btn("", "loop") With {.Width = Dip(40)}
-        _ramp = New Btn("+5%") With {.Width = Dip(52)}
+        _ramp = New Btn(Lang.T("Εξάσκηση", "Practice"), "practice")
         _click = New Btn("", "metronome") With {.Width = Dip(40)}
         _karaoke = New Btn(Lang.T("Καραόκε", "Karaoke"), "vocals")
         _speed.Caption = Lang.T("Ταχύτητα", "Speed") : _speed.Minimum = 0.5 : _speed.Maximum = 1.5 : _speed.StepSize = 0.05 : _speed.DefaultValue = 1
@@ -246,7 +246,9 @@ Public Class MainForm
         AddHandler _ramp.Click, Sub() ToggleRamp()
         AddHandler _click.Click, Sub() ToggleClick()
         AddHandler _karaoke.Click, Sub() ToggleKaraoke()
-        AddHandler _speed.Moved, Sub() If _engine IsNot Nothing Then _engine.Speed = _speed.Value
+        AddHandler _speed.Moved, Sub()
+                                     If _engine IsNot Nothing Then _engine.Speed = _speed.Value
+                                 End Sub
         AddHandler _pitch.Moved, Sub() SetPitch()
         AddHandler _volume.Moved, Sub()
                                       If _engine IsNot Nothing Then _engine.Master = CSng(_volume.Value)
@@ -278,7 +280,7 @@ Public Class MainForm
         For Each tip In {(DirectCast(_play, Control), Lang.T("Αναπαραγωγή / παύση (Space)", "Play / pause (Space)")), (_start, Lang.T("Από την αρχή (Home)", "To the start (Home)")),
                          (_back, Lang.T("5 δευτερόλεπτα πίσω (←)", "5 seconds back (←)")), (_fwd, Lang.T("5 δευτερόλεπτα μπροστά (→)", "5 seconds forward (→)")),
                          (_loop, Lang.T("Επανάληψη τμήματος (L). Σύρε στον χάρακα για να το διαλέξεις.", "Loop a part (L). Drag the ruler to choose it.")),
-                         (_ramp, Lang.T("Σε κάθε επανάληψη η ταχύτητα ανεβαίνει 5%, μέχρι το κανονικό", "Each repeat is 5% faster, up to normal speed")),
+                         (_ramp, Lang.T("Εξάσκηση: παίζει ένα κομμάτι ξανά και ξανά, αρχίζει αργά (70%) και γίνεται λίγο πιο γρήγορο κάθε φορά." & vbCrLf & "Ξαναπάτησέ το και όλα γυρίζουν όπως ήταν.", "Practice: plays a part again and again, starts slowly (70%) and gets a little faster each time." & vbCrLf & "Click again and everything goes back to how it was.")),
                          (_click, Lang.T("Μετρονόμος στον ρυθμό του τραγουδιού", "Metronome on the beat of the song")), (_karaoke, Lang.T("Χωρίς φωνή (K)", "Without vocals (K)")),
                          (_undoBtn, Lang.T("Αναίρεση (Ctrl+Z)", "Undo (Ctrl+Z)")), (_redoBtn, Lang.T("Επανάληψη (Ctrl+Y)", "Redo (Ctrl+Y)")),
                          (_cutBtn, Lang.T("Αποκοπή (Ctrl+X)", "Cut (Ctrl+X)")), (_copyBtn, Lang.T("Αντιγραφή (Ctrl+C)", "Copy (Ctrl+C)")), (_pasteBtn, Lang.T("Επικόλληση (Ctrl+V)", "Paste (Ctrl+V)")),
@@ -345,8 +347,11 @@ Public Class MainForm
         Next
         _timeX = x + Dip(8)
         x = _timeX + Dip(96)
-        ' in a narrow window the karaoke button shows only its icon
-        Dim wide = _bar.Width - x >= Dip(620)
+        ' in a narrow window these two buttons show only their icons
+        Dim wide = _bar.Width - x >= Dip(690)
+        _ramp.Text = If(wide, Lang.T("Εξάσκηση", "Practice"), "")
+        _ramp.Fit()
+        If Not wide Then _ramp.Width = Dip(40)
         _karaoke.Text = If(wide, Lang.T("Καραόκε", "Karaoke"), "")
         _karaoke.Fit()
         If Not wide Then _karaoke.Width = Dip(40)
@@ -477,6 +482,7 @@ Public Class MainForm
         End If
         _saveTimer.Stop()
         _player.Pause()
+        StopPractice(True)
         Dim at = _engine.Position
         _editing = True
         _editState.Text = name & "…"
@@ -877,7 +883,13 @@ Public Class MainForm
                 PickModel(spec, gpu)
                 Dim reason = Lang.T($"Για τον διαχωρισμό χρειάζεται το μοντέλο {spec.Name}. Μετά δουλεύει χωρίς ίντερνετ.", $"Separating needs the model {spec.Name}. After that it works without internet.")
                 If spec.Spectral Then reason &= " " & Lang.T("Ο δημιουργός του δεν δηλώνει άδεια χρήσης: για προσωπική χρήση.", "Its author states no licence: for personal use.")
-                If Not DownloadDialog.Ensure(Me, {"ffmpeg", "onnxruntime", "directml", spec.AssetId}, reason) Then
+                Dim cleanFirst = ModelSpec.UseVocalsFirst(_set.CleanVocals, If(gpu Is Nothing, 0, gpu.VramGb))
+                Dim needs As New List(Of String) From {"ffmpeg", "onnxruntime", "directml", spec.AssetId}
+                If cleanFirst Then
+                    needs.Add(ModelSpec.VocalsFirst.AssetId)
+                    reason &= " " & Lang.T("Το Mel-RoFormer βγάζει πρώτα τη φωνή, ώστε να μην μένει πιάνο ή κιθάρα μέσα της.", "Mel-RoFormer takes the vocals out first, so that no piano or guitar stays in them.")
+                End If
+                If Not DownloadDialog.Ensure(Me, needs.ToArray(), reason) Then
                     _queue.Clear()
                     Exit While
                 End If
@@ -895,11 +907,12 @@ Public Class MainForm
                         _card.Fraction = p.Fraction
                         _card.Invalidate()
                     End Sub)
-                Log.Write($"Separating with {spec.Id} on {If(gpu Is Nothing, "CPU", gpu.Name)}")
+                Log.Write($"Separating with {spec.Id}{If(cleanFirst, " after vocals", "")} on {If(gpu Is Nothing, "CPU", gpu.Name)}")
                 Dim clock = Stopwatch.StartNew()
                 Try
-                    Dim song = Await Task.Run(Function() Job.SeparateAsync(file, spec, If(gpu Is Nothing, -1, gpu.Index), Sub(p) report.Report(p), _job.Token))
+                    Dim song = Await Task.Run(Function() Job.SeparateAsync(file, spec, cleanFirst, If(gpu Is Nothing, -1, gpu.Index), Sub(p) report.Report(p), _job.Token))
                     Log.Write($"Done in {clock.Elapsed.TotalSeconds:0} s for {song.Seconds:0} s of audio")
+                    If song.Warning <> "" Then problems.Add(song.Title & ": " & song.Warning)
                     _songs.Insert(0, song)
                     ' do not interrupt someone who is listening or editing
                     RefreshList(If(_player IsNot Nothing AndAlso (_player.Playing OrElse _tabEdit.Checked OrElse _recorder IsNot Nothing), _song, song))
@@ -1011,6 +1024,7 @@ Public Class MainForm
                 _engine.LoopStart = CLng(start * Pcm.Rate) : _engine.LoopEnd = CLng(Math.Min(_song.Seconds, start + 8) * Pcm.Rate)
             End If
         End If
+        If _engine.LoopOn Then StopPractice(False)       ' practising without the loop makes no sense
         _engine.LoopOn = Not _engine.LoopOn
         If _engine.LoopOn AndAlso (Position() * Pcm.Rate < _engine.LoopStart OrElse Position() * Pcm.Rate >= _engine.LoopEnd) Then SeekTo(_engine.LoopStart / Pcm.Rate)
         UpdateButtons()
@@ -1019,12 +1033,29 @@ Public Class MainForm
 
     Private Sub ToggleRamp()
         If _engine Is Nothing Then Return
-        _engine.RampUp = Not _engine.RampUp
         If _engine.RampUp Then
-            If Not _engine.LoopOn Then ToggleLoop()
-            If _engine.Speed > 0.99 Then _engine.Speed = 0.7 : _speed.Value = 0.7
+            StopPractice(Not _loopBefore)
+            Return
         End If
+        _speedBefore = _speed.Value
+        _loopBefore = _engine.LoopOn
+        If Not _engine.LoopOn Then ToggleLoop()
+        _engine.RampUp = True
+        If _engine.Speed > 0.99 Then _engine.Speed = 0.7 : _speed.Value = 0.7
         UpdateButtons()
+    End Sub
+    Private _speedBefore As Double = 1
+    Private _loopBefore As Boolean
+
+    ''' <summary>Everything as it was before "Practice" was pressed.</summary>
+    Private Sub StopPractice(loopOff As Boolean)
+        If _engine Is Nothing OrElse Not _engine.RampUp Then Return
+        _engine.RampUp = False
+        _engine.Speed = _speedBefore
+        _speed.Value = _speedBefore
+        If loopOff Then _engine.LoopOn = False
+        UpdateButtons()
+        _mixer.Invalidate()
     End Sub
 
     Private Sub ToggleClick()
@@ -1316,6 +1347,18 @@ Public Class MainForm
         If _engine.Tracks <> 7 Then Return "the recording has no track"
         _mixer.SetChosen(New Selection With {.From = 5 * 44100L, .UpTo = 11 * 44100L, .Tracks = New List(Of Integer) From {1, 2, 3}})
         Return Nothing
+    End Function
+
+    ''' <summary>Practice on and off must leave no trace.</summary>
+    Friend Function TestPractice() As Boolean
+        _engine.LoopOn = False
+        ToggleRamp()
+        Dim ok = _engine.LoopOn AndAlso Math.Abs(_engine.Speed - 0.7) < 0.001 AndAlso _ramp.Checked
+        ToggleRamp()
+        ok = ok AndAlso Not _engine.LoopOn AndAlso _engine.Speed = 1 AndAlso _speed.Value = 1 AndAlso Not _ramp.Checked
+        ToggleRamp()
+        ToggleLoop()
+        Return ok AndAlso Not _engine.LoopOn AndAlso Not _engine.RampUp AndAlso _engine.Speed = 1
     End Function
 
     Friend Sub TestPlay()
