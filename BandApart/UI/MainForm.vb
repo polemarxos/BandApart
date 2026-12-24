@@ -1590,7 +1590,7 @@ Public Class MainForm
         SongEditor.ReadPart(_song.TrackFile(drums), sel.From, CInt(sel.Length), l, r)
 
         ' click on the piano, with a small wobble, and paste
-        Dim p = _mixer.PointAt(piano, 10)
+        Dim p = _mixer.PointAt(piano, Math.Min(10, length - 2))
         TestMouse(&H201, p, True)
         TestMouse(&H200, New Point(p.X + 3, p.Y + 2), True)
         TestMouse(&H202, New Point(p.X + 3, p.Y + 2), False)
@@ -1615,7 +1615,8 @@ Public Class MainForm
         Next
         ' a different selection is replaced
         Dim before = New FileInfo(_song.TrackFile(piano)).Length
-        _mixer.SetChosen(New Selection With {.From = 44100 * 20, .UpTo = 44100 * 21, .Tracks = New List(Of Integer) From {piano}})
+        Dim spot = CLng(Math.Min(20, length - 4)) * 44100L
+        _mixer.SetChosen(New Selection With {.From = spot, .UpTo = spot + 44100, .Tracks = New List(Of Integer) From {piano}})
         Await TestKey(Keys.Control Or Keys.V)
         If New FileInfo(_song.TrackFile(piano)).Length - before <> (sel.Length - 44100) * 4 Then Return "the selection was not replaced"
         For i = 1 To 3 : Await TestKey(Keys.Control Or Keys.Z) : Next
