@@ -15,6 +15,32 @@ Public Class Selection
     End Property
 End Class
 
+''' <summary>What the sliders and the M / S buttons say. Part of the undo history, without touching any file.</summary>
+Public Class SoundState
+    Public Property Mix As New MixState
+    Public Property Speed As Double = 1
+    Public Property Pitch As Double
+
+    Public Function Same(o As SoundState) As Boolean
+        Return Speed = o.Speed AndAlso Pitch = o.Pitch AndAlso Mix.Volume.SequenceEqual(o.Mix.Volume) AndAlso Mix.Pan.SequenceEqual(o.Mix.Pan) AndAlso
+               Mix.Mute.SequenceEqual(o.Mix.Mute) AndAlso Mix.Solo.SequenceEqual(o.Mix.Solo)
+    End Function
+
+    ''' <summary>What is different, for the undo button.</summary>
+    Public Function Difference(o As SoundState, song As Song) As String
+        If Speed <> o.Speed Then Return Lang.T("Ταχύτητα", "Speed")
+        If Pitch <> o.Pitch Then Return Lang.T("Τόνος", "Pitch")
+        For k = 0 To Stems.Tracks - 1
+            Dim name = song.TrackName(k)
+            If Mix.Volume(k) <> o.Mix.Volume(k) Then Return Lang.T("Ένταση · ", "Volume · ") & name
+            If Mix.Pan(k) <> o.Mix.Pan(k) Then Return Lang.T("Αριστερά/δεξιά · ", "Left/right · ") & name
+            If Mix.Mute(k) <> o.Mix.Mute(k) Then Return Lang.T("Σίγαση · ", "Mute · ") & name
+            If Mix.Solo(k) <> o.Mix.Solo(k) Then Return "Solo · " & name
+        Next
+        Return ""
+    End Function
+End Class
+
 ''' <summary>
 ''' Cuts, pastes and changes the tracks of a song. Every change writes new files and leaves the old ones alone, so undo only
 ''' has to point back to them. The separated originals are never changed or removed.
@@ -26,11 +52,16 @@ Public NotInheritable Class SongEditor
         Public Seconds As Double
         Public Analysis As String
         Public Lyrics As String
+        ''' <summary>Set when only sliders or buttons were moved.</summary>
+        Public Sound As SoundState
+        Public At As Date
     End Class
 
     Public ReadOnly Song As Song
     Private ReadOnly _undo As New Stack(Of Snapshot)
     Private ReadOnly _redo As New Stack(Of Snapshot)
+    ''' <summary>The sliders and buttons as they are now, as far as the history knows.</summary>
+    Public Property Sound As New SoundState
     Private Const Joint As Integer = 220          ' 5 ms cross-fade where two parts meet
 
     Public Sub New(song As Song)
@@ -76,7 +107,45 @@ Public NotInheritable Class SongEditor
         Return New Snapshot With {.Name = name, .Files = Song.Files.ToList(), .Seconds = Song.Seconds, .Analysis = JsonSerializer.Serialize(Song.Analysis), .Lyrics = JsonSerializer.Serialize(Song.Lyrics)}
     End Function
 
+    ''' <summary>The other side of a step, before it is undone or redone.</summary>
+    Private Function Other(s As Snapshot) As Snapshot
+        Return If(s.Sound Is Nothing, Take(s.Name), New Snapshot With {.Name = s.Name, .Files = Song.Files.ToList(), .Sound = Sound})
+    End Function
+
+    ''' <summary>True when the next undo (or redo) changes no audio file, so that the music can go on playing.</summary>
+    Public Function KeepsFiles(redo As Boolean) As Boolean
+        Dim steps = If(redo, _redo, _undo)
+        Return steps.Count > 0 AndAlso (steps.Peek().Sound IsNot Nothing OrElse steps.Peek().Files.SequenceEqual(Song.Files))
+    End Function
+
+    Public Function IsSound(redo As Boolean) As Boolean
+        Dim steps = If(redo, _redo, _undo)
+        Return steps.Count > 0 AndAlso steps.Peek().Sound IsNot Nothing
+    End Function
+
+    ''' <summary>A slider or button was moved. Moves of the same one shortly after each other are one step.</summary>
+    Public Sub NoteSound(now As SoundState)
+        If now.Same(Sound) Then Return
+        Dim name = now.Difference(Sound, Song)
+        If _undo.Count > 0 AndAlso _redo.Count = 0 AndAlso _undo.Peek().Sound IsNot Nothing AndAlso _undo.Peek().Name = name AndAlso (Date.UtcNow - _undo.Peek().At).TotalSeconds < 1 Then
+            _undo.Peek().At = Date.UtcNow
+            If _undo.Peek().Sound.Same(now) Then _undo.Pop()          ' back where it began
+        Else
+            _undo.Push(New Snapshot With {.Name = name, .Files = Song.Files.ToList(), .Sound = Sound, .At = Date.UtcNow})
+            _redo.Clear()
+        End If
+        Sound = now
+    End Sub
+
+    Public Sub SetLyrics(lines As List(Of LyricLine), name As String)
+        Commit(name, Sub() Song.Lyrics = lines)
+    End Sub
+
     Private Sub Restore(s As Snapshot)
+        If s.Sound IsNot Nothing Then
+            Sound = s.Sound
+            Return
+        End If
         Song.Files = s.Files.ToList()
         Song.Seconds = s.Seconds
         Song.Analysis = JsonSerializer.Deserialize(Of SongAnalysis)(s.Analysis)
@@ -87,14 +156,14 @@ Public NotInheritable Class SongEditor
     Public Sub Undo()
         If _undo.Count = 0 Then Return
         Dim s = _undo.Pop()
-        _redo.Push(Take(s.Name))
+        _redo.Push(Other(s))
         Restore(s)
     End Sub
 
     Public Sub Redo()
         If _redo.Count = 0 Then Return
         Dim s = _redo.Pop()
-        _undo.Push(Take(s.Name))
+        _undo.Push(Other(s))
         Restore(s)
     End Sub
 

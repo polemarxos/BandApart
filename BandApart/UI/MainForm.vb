@@ -60,7 +60,7 @@ Public Class MainForm
         DoubleBuffered = True
         Dim area = Screen.PrimaryScreen.WorkingArea
         MinimumSize = New Size(Math.Min(Dip(1080), area.Width), Math.Min(Dip(660), area.Height))
-        Size = New Size(Math.Min(area.Width, Math.Max(MinimumSize.Width, If(settings.WindowW > 0, settings.WindowW, Dip(1280)))),
+        Size = New Size(Math.Min(area.Width, Math.Max(MinimumSize.Width, If(settings.WindowW > 0, settings.WindowW, Dip(1360)))),
                         Math.Min(area.Height, Math.Max(MinimumSize.Height, If(settings.WindowH > 0, settings.WindowH, Dip(800)))))
         StartPosition = FormStartPosition.CenterScreen
         If settings.Maximized Then WindowState = FormWindowState.Maximized
@@ -164,9 +164,13 @@ Public Class MainForm
         _editBar.BackColor = Theme.Back
         _editBar.Visible = False
         x = Dip(20)
-        For Each b In {_undoBtn, _redoBtn, _cutBtn, _copyBtn, _pasteBtn, _deleteBtn, _silenceBtn, _fxBtn, _recBtn}
+        For Each b In {_undoBtn, _redoBtn}
+            b.Width = Dip(38)
+            _head.Controls.Add(b)
+        Next
+        For Each b In {_cutBtn, _copyBtn, _pasteBtn, _deleteBtn, _silenceBtn, _fxBtn, _recBtn}
             If b.Text = "" Then b.Width = Dip(38)
-            If b Is _cutBtn OrElse b Is _fxBtn Then x += Dip(10)
+            If b Is _fxBtn Then x += Dip(10)
             b.Location = New Point(x, Dip(2))
             _editBar.Controls.Add(b)
             x = b.Right + Dip(5)
@@ -326,7 +330,7 @@ Public Class MainForm
         AddHandler _click.Click, Sub() ToggleClick()
         AddHandler _karaoke.Click, Sub() ToggleKaraoke()
         AddHandler _speed.Moved, Sub()
-                                     If _engine IsNot Nothing Then _engine.Speed = _speed.Value
+                                     If _engine IsNot Nothing Then _engine.Speed = _speed.Value : NoteSound()
                                  End Sub
         AddHandler _pitch.Moved, Sub() SetPitch()
         AddHandler _volume.Moved, Sub()
@@ -368,7 +372,6 @@ Public Class MainForm
                          (_loop, Lang.T("Επανάληψη τμήματος (L). Σύρε στον χάρακα για να το διαλέξεις.", "Loop a part (L). Drag the ruler to choose it.")),
                          (_ramp, Lang.T("Εξάσκηση: παίζει ένα κομμάτι ξανά και ξανά, αρχίζει αργά (70%) και γίνεται λίγο πιο γρήγορο κάθε φορά." & vbCrLf & "Ξαναπάτησέ το και όλα γυρίζουν όπως ήταν.", "Practice: plays a part again and again, starts slowly (70%) and gets a little faster each time." & vbCrLf & "Click again and everything goes back to how it was.")),
                          (_click, Lang.T("Μετρονόμος στον ρυθμό του τραγουδιού", "Metronome on the beat of the song")), (_karaoke, Lang.T("Χωρίς φωνή (K)", "Without vocals (K)")),
-                         (_undoBtn, Lang.T("Αναίρεση (Ctrl+Z)", "Undo (Ctrl+Z)")), (_redoBtn, Lang.T("Επανάληψη (Ctrl+Y)", "Redo (Ctrl+Y)")),
                          (_cutBtn, Lang.T("Αποκοπή (Ctrl+X)", "Cut (Ctrl+X)")), (_copyBtn, Lang.T("Αντιγραφή (Ctrl+C)", "Copy (Ctrl+C)")), (_pasteBtn, Lang.T("Επικόλληση εκεί που έκανες κλικ (Ctrl+V)" & vbCrLf & "Από πάνω, χωρίς να μετακινηθεί τίποτα: Ctrl+Shift+V", "Paste where you clicked (Ctrl+V)" & vbCrLf & "Paste over, nothing moves: Ctrl+Shift+V")),
                          (_deleteBtn, Lang.T("Διαγραφή (Delete): ό,τι ακολουθεί έρχεται μπροστά", "Delete (Del): what follows moves forward")), (_silenceBtn, Lang.T("Σίγαση του κομματιού: τίποτα δεν μετακινείται", "Silence the part: nothing moves")),
                          (_recBtn, Lang.T("Γράφει από το μικρόφωνο σε δικό του κανάλι, ενώ παίζει το τραγούδι (R)", "Records the microphone to its own track while the song plays (R)")),
@@ -427,10 +430,10 @@ Public Class MainForm
         _tools.Fit()
         If Not wide Then _tools.Width = Dip(40)
         Dim x = _head.Width - Dip(16)
-        For Each b In {_export, _tools, _tabLyrics, _tabEdit, _tabPlay, _tabMixer}
+        For Each b In {_export, _tools, _tabLyrics, _tabEdit, _tabPlay, _tabMixer, _redoBtn, _undoBtn}
             x -= b.Width
             b.Location = New Point(x, Dip(24))
-            x -= Dip(If(b Is _tools, 16, 6))
+            x -= Dip(If(b Is _tools OrElse b Is _tabMixer, If(wide, 16, 10), If(b Is _redoBtn, 4, 6)))
         Next
         _head.Invalidate()
     End Sub
@@ -527,11 +530,54 @@ Public Class MainForm
         Return _mixer.Chosen IsNot Nothing AndAlso _mixer.Chosen.Length > 0
     End Function
 
+    ''' <summary>The two buttons at the top; the hint says what would be undone.</summary>
+    Private Sub UpdateUndo()
+        Dim ready = _song IsNot Nothing AndAlso Not _editing AndAlso _recorder Is Nothing
+        Dim back = _editor?.UndoName, again = _editor?.RedoName
+        _undoBtn.Enabled = ready AndAlso back IsNot Nothing
+        _redoBtn.Enabled = ready AndAlso again IsNot Nothing
+        Dim hint = Lang.T("Αναίρεση", "Undo") & If(back Is Nothing, "", ": " & back) & " (Ctrl+Z)"
+        If _tips.GetToolTip(_undoBtn) <> hint Then _tips.SetToolTip(_undoBtn, hint)
+        hint = Lang.T("Ξανά", "Redo") & If(again Is Nothing, "", ": " & again) & " (Ctrl+Y)"
+        If _tips.GetToolTip(_redoBtn) <> hint Then _tips.SetToolTip(_redoBtn, hint)
+    End Sub
+
+    Private Function CurrentSound() As SoundState
+        ' while practising, the speed goes up by itself; what counts is the one the user had
+        Return New SoundState With {.Mix = _song.Mix.Copy(), .Speed = If(_engine.RampUp, _speedBefore, _speed.Value), .Pitch = _pitch.Value}
+    End Function
+
+    ''' <summary>Puts a move of a slider or button into the undo history.</summary>
+    Private Sub NoteSound()
+        If _editor Is Nothing OrElse _engine Is Nothing OrElse _editing OrElse _soloBefore IsNot Nothing Then Return
+        _editor.NoteSound(CurrentSound())
+        UpdateUndo()
+    End Sub
+
+    ''' <summary>Undo or redo of something that is not in the audio files: the music goes on playing.</summary>
+    Private Sub StepWithoutFiles(redo As Boolean)
+        If Not _editor.IsSound(redo) AndAlso Not CanChangeChords() Then Return
+        HideResult()
+        NoteSound()
+        If Not _editor.KeepsFiles(redo) Then Return
+        If redo Then _editor.Redo() Else _editor.Undo()
+        Dim s = _editor.Sound, m = _song.Mix
+        s.Mix.Volume.CopyTo(m.Volume, 0) : s.Mix.Pan.CopyTo(m.Pan, 0) : s.Mix.Mute.CopyTo(m.Mute, 0) : s.Mix.Solo.CopyTo(m.Solo, 0)
+        If _speed.Value <> s.Speed AndAlso Not _engine.RampUp Then _speed.Value = s.Speed : _engine.Speed = s.Speed
+        If _pitch.Value <> s.Pitch Then _pitch.Value = s.Pitch : SetPitch()
+        _engine.Beats = _song.Analysis.Beats.Select(Function(b) CLng(b * Pcm.Rate)).ToArray()
+        _lyrics.Open(_song.Lyrics)
+        _lyrics.Tick(Position())
+        ChordsChanged()
+        _head.Invalidate()
+        MixChanged()
+        UpdateEditBar()
+    End Sub
+
     Private Sub UpdateEditBar()
         Dim ready = _song IsNot Nothing AndAlso Not _editing AndAlso _recorder Is Nothing
         Dim part = ready AndAlso HasPart()
-        _undoBtn.Enabled = ready AndAlso _editor?.UndoName IsNot Nothing
-        _redoBtn.Enabled = ready AndAlso _editor?.RedoName IsNot Nothing
+        UpdateUndo()
         For Each b In {_cutBtn, _copyBtn, _deleteBtn, _silenceBtn} : b.Enabled = part : Next
         _pasteBtn.Enabled = ready AndAlso SongEditor.ClipTracks().Count > 0
         _fxBtn.Enabled = ready
@@ -623,6 +669,7 @@ Public Class MainForm
         _engine = fresh
         MakePlayer()
         old.Dispose()
+        _editor.Sound = CurrentSound()
         _editor.CleanUp()              ' versions that were still open a moment ago
         _mixer.Reopen(fresh)
         _playView.Open(_song, fresh)
@@ -639,13 +686,21 @@ Public Class MainForm
     End Function
 
     Private Async Sub UndoEdit()
-        If _editor?.UndoName Is Nothing Then Return
+        If _editor?.UndoName Is Nothing OrElse _editing OrElse _recorder IsNot Nothing Then Return
+        If _editor.KeepsFiles(False) Then
+            StepWithoutFiles(False)
+            Return
+        End If
         Await EditAsync(Lang.T("Αναίρεση", "Undo"), Sub(ct) _editor.Undo(), Nothing)
     End Sub
 
     Private Async Sub RedoEdit()
-        If _editor?.RedoName Is Nothing Then Return
-        Await EditAsync(Lang.T("Επανάληψη", "Redo"), Sub(ct) _editor.Redo(), Nothing)
+        If _editor?.RedoName Is Nothing OrElse _editing OrElse _recorder IsNot Nothing Then Return
+        If _editor.KeepsFiles(True) Then
+            StepWithoutFiles(True)
+            Return
+        End If
+        Await EditAsync(Lang.T("Ξανά", "Redo"), Sub(ct) _editor.Redo(), Nothing)
     End Sub
 
     Private Function CopyPart() As Boolean
@@ -816,6 +871,7 @@ Public Class MainForm
         _result.Visible = False
         If _soloBefore IsNot Nothing AndAlso _song IsNot Nothing Then _song.Mix.Solo = _soloBefore
         _soloBefore = Nothing
+        If _editor IsNot Nothing AndAlso _engine IsNot Nothing Then _editor.Sound = CurrentSound()
         _mixer.Redraw()
         SaveSong()
     End Sub
@@ -1189,10 +1245,6 @@ Public Class MainForm
         Return Lang.T("Αλλαγή συγχορδίας", "Change chord")
     End Function
 
-    Private Shared Function IsSplit(name As String) As Boolean
-        Return name IsNot Nothing AndAlso (name = Lang.T("Διαχωρισμός φωνών", "Split vocals") OrElse name = Lang.T("Διαχωρισμός ντραμς", "Split drums"))
-    End Function
-
     Private Function CanChangeChords() As Boolean
         If _song Is Nothing OrElse _editing OrElse _recorder IsNot Nothing OrElse _chordTask IsNot Nothing Then Return False
         If _lyricsJob Is Nothing Then Return True
@@ -1250,6 +1302,7 @@ Public Class MainForm
     End Sub
 
     Private Sub ChordsChanged()
+        UpdateUndo()
         _mixer.Redraw()
         SetUpPlay()
         _head.Invalidate()
@@ -1410,6 +1463,8 @@ Public Class MainForm
         _editor = New SongEditor(song)
         If song.Seconds > 0 Then UpdateEditBar()
         _speed.Value = 1 : _pitch.Value = 0
+        _editor.Sound = CurrentSound()
+        UpdateUndo()
         _mixer.ChordShift = 0
         _mixer.FullChords = _set.FullChords
         _mixer.Open(song, _engine)
@@ -1769,11 +1824,13 @@ Public Class MainForm
             _mixer.Redraw()
             _head.Invalidate()
         End If
+        NoteSound()
     End Sub
 
     Private Sub MixChanged()
         _saveTimer.Stop()
         _saveTimer.Start()
+        NoteSound()
         UpdateButtons()
     End Sub
 
@@ -1852,9 +1909,15 @@ Public Class MainForm
             If lines.Count = 0 Then
                 message = Lang.T("Δεν βρέθηκαν λόγια.", "No words were found.")
             Else
-                song.Lyrics = lines
-                song.Save()
-                If song Is _song Then _lyrics.Open(lines)
+                If song Is _song Then
+                    HideResult()
+                    _editor.SetLyrics(lines, Lang.T("Στίχοι", "Lyrics"))
+                    _lyrics.Open(lines)
+                    UpdateUndo()
+                Else
+                    song.Lyrics = lines
+                    song.Save()
+                End If
                 message = Lang.T("Έτοιμο. Έλεγξέ τους: στο τραγούδι γίνονται λάθη.", "Done. Check them: singing is easy to mishear.")
             End If
         Catch ex As OperationCanceledException
@@ -1875,12 +1938,13 @@ Public Class MainForm
 
     Private Sub EditLyrics()
         Dim song = _song
-        If song Is Nothing Then Return
+        If song Is Nothing OrElse _editing Then Return
         Using d As New LyricsEditor(Lyrics.ToLrc(song.Lyrics, "", ""))
             If d.ShowDialog(Me) <> DialogResult.OK Then Return
-            song.Lyrics = Lyrics.FromLrc(d.Lrc, song.Seconds, song.Lyrics)
+            HideResult()
+            _editor.SetLyrics(Lyrics.FromLrc(d.Lrc, song.Seconds, song.Lyrics), Lang.T("Στίχοι", "Lyrics"))
         End Using
-        SaveSong()
+        UpdateUndo()
         _lyrics.Open(song.Lyrics)
         _lyricsState.Text = ""
         UpdateButtons()
@@ -1935,8 +1999,8 @@ Public Class MainForm
             Case Keys.L : ToggleLoop() : Return True
             Case Keys.K : ToggleKaraoke() : Return True
             Case Keys.Control Or Keys.O : PickFiles() : Return True
-            Case Keys.Control Or Keys.Z : If _tabEdit.Checked OrElse ((_tabMixer.Checked OrElse _tabPlay.Checked) AndAlso _editor?.UndoName = ChordName()) OrElse (_tabMixer.Checked AndAlso IsSplit(_editor?.UndoName)) Then UndoEdit() : Return True
-            Case Keys.Control Or Keys.Y : If _tabEdit.Checked OrElse ((_tabMixer.Checked OrElse _tabPlay.Checked) AndAlso _editor?.RedoName = ChordName()) OrElse (_tabMixer.Checked AndAlso IsSplit(_editor?.RedoName)) Then RedoEdit() : Return True
+            Case Keys.Control Or Keys.Z : UndoEdit() : Return True
+            Case Keys.Control Or Keys.Y, Keys.Control Or Keys.Shift Or Keys.Z : RedoEdit() : Return True
             Case Keys.Control Or Keys.X : If _tabEdit.Checked Then CutPart() : Return True
             Case Keys.Control Or Keys.C : If _tabEdit.Checked Then CopyPart() : Return True
             Case Keys.Control Or Keys.V : If _tabEdit.Checked Then PastePart(False) : Return True
@@ -2130,6 +2194,39 @@ Public Class MainForm
     Friend Function TestSheet() As SheetDialog
         SetUpPlay()
         Return New SheetDialog(_song, Analyzer.Shown(_song.Analysis, CInt(_pitch.Value) - _capoNow, True), SheetInfo())
+    End Function
+
+    ''' <summary>The buttons at the top on every tab, for sliders, buttons and lyrics, while the song stays open.</summary>
+    Friend Function TestUndoButtons() As String
+        ShowTab(0)
+        Dim steps = 0, was = _editor.UndoName, engine = _engine
+        Dim vol = _song.Mix.Volume(1), mute = _song.Mix.Mute(2), words = _song.Lyrics.Count
+        _song.Mix.Volume(1) = 0.4F : MixChanged()
+        If Not _undoBtn.Enabled Then Return "the button stayed grey"
+        _song.Mix.Mute(2) = Not mute : MixChanged()
+        _pitch.Value = 2 : SetPitch()
+        _pitch.Value = 3 : SetPitch()                   ' one drag, one step
+        _speed.Value = 0.8 : _engine.Speed = 0.8 : NoteSound()
+        _editor.SetLyrics(New List(Of LyricLine) From {LyricLine.FromText(1, 2, "one two")}, "Lyrics")
+        UpdateUndo()
+        TestShot?.Invoke()
+        For Each page In {2, 0, 3, 1, 0}
+            ShowTab(page)
+            If Not _undoBtn.Visible OrElse Not _undoBtn.Enabled Then Return "no button on tab " & page
+            _undoBtn.PerformClick()
+            steps += 1
+            Select Case steps
+                Case 1 : If _song.Lyrics.Count <> words Then Return "the lyrics did not come back"
+                Case 2 : If _speed.Value <> 1 OrElse _engine.Speed <> 1 Then Return "the speed did not come back"
+                Case 3 : If _pitch.Value <> 0 OrElse _engine.Semitones <> 0 Then Return "the pitch did not come back"
+            End Select
+        Next
+        If _song.Mix.Volume(1) <> vol OrElse _song.Mix.Mute(2) <> mute OrElse _editor.UndoName <> was Then Return "the mixer did not come back"
+        If _engine IsNot engine Then Return "the song was opened again"
+        For i = 1 To 5 : _redoBtn.PerformClick() : Next
+        If _redoBtn.Enabled OrElse _song.Mix.Volume(1) <> 0.4F OrElse _pitch.Value <> 3 OrElse _speed.Value <> 0.8 OrElse _song.Lyrics.Count <> 1 Then Return "redo did not do it all again"
+        For i = 1 To 5 : _undoBtn.PerformClick() : Next
+        Return If(_editor.UndoName = was AndAlso _song.Lyrics.Count = words, Nothing, "the second undo failed")
     End Function
 
     Friend Function TestChords() As String

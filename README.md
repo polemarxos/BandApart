@@ -33,7 +33,8 @@ Everything runs on your own computer: no account, no uploads, no subscription. B
 | ← → | 5 seconds back / forward |
 | L | loop |
 | K | karaoke |
-| Ctrl+Z / Y / X / C / V / A, Delete | undo, redo, cut, copy, paste, select all, delete (Edit tab) |
+| Ctrl+Z / Ctrl+Y | undo / redo, also with the arrows at the top: edits, splits, chords, lyrics, volumes, mute, solo, speed and pitch |
+| Ctrl+X / C / V / A, Delete | cut, copy, paste, select all, delete (Edit tab) |
 | R | record (Edit tab) |
 | 1–9 / Shift+1–9 | mute / solo an instrument |
 | Mouse wheel on the waveforms | zoom (with Shift: move) |

@@ -13,4 +13,5 @@
 - Play tab: chord pictures for guitar and piano, capo suggestion, count-in, and the parts of the song, which can be repeated with a double-click and renamed.
 - Chord sheet with lyrics to print or save as PDF or text; Find my key; mashup of two songs; karaoke video.
 - Lead and backing vocals, and kick, snare, toms and cymbals as separate tracks, on request and with undo.
+- Undo and redo buttons at the top of every tab. They also take back volumes, mute, solo, speed, pitch and lyrics; pointing at them says what will be undone.
 - Tempo, key, karaoke lyrics, export to MP3, FLAC and WAV.

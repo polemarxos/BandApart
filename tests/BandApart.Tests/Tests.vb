@@ -931,4 +931,40 @@ Public Class EditorTests
             Assert.StartsWith((i + 1) & " 0 obj", t.Substring(Integer.Parse(entries(i).Substring(0, 10))))
         Next
     End Sub
+
+    <Fact> Public Sub Undo_CoversSlidersAndLyrics()
+        Dim folder = Path.Combine(Path.GetTempPath(), "ba-" & Guid.NewGuid().ToString("N"))
+        Directory.CreateDirectory(folder)
+        Try
+            Dim song As New Song With {.Folder = folder, .Seconds = 1}
+            For k = 0 To Stems.Count - 1
+                song.Files(k) = Stems.Ids(k) & ".pcm"
+                File.WriteAllBytes(Path.Combine(folder, song.Files(k)), New Byte(44100 * 4 - 1) {})
+            Next
+            Dim e As New SongEditor(song)
+            Dim at = Function(v As Single, p As Double)
+                         Dim x As New SoundState With {.Pitch = p}
+                         x.Mix.Volume(1) = v
+                         Return x
+                     End Function
+            e.NoteSound(at(1, 0))
+            Assert.Null(e.UndoName)
+            e.NoteSound(at(0.8F, 0)) : e.NoteSound(at(0.5F, 0))        ' one drag
+            e.NoteSound(at(0.5F, 2))
+            Assert.True(e.KeepsFiles(False))
+            e.SetLyrics(New List(Of LyricLine) From {LyricLine.FromText(0, 1, "a b")}, "L")
+            Assert.True(e.KeepsFiles(False))
+            e.Undo() : Assert.Empty(song.Lyrics)
+            Assert.Equal(2.0, e.Sound.Pitch)
+            e.Undo() : Assert.Equal(0.0, e.Sound.Pitch) : Assert.Equal(0.5F, e.Sound.Mix.Volume(1))
+            e.Undo() : Assert.Equal(1.0F, e.Sound.Mix.Volume(1)) : Assert.Null(e.UndoName)
+            e.Redo() : e.Redo() : e.Redo()
+            Assert.Single(song.Lyrics) : Assert.Equal(2.0, e.Sound.Pitch) : Assert.Null(e.RedoName)
+            ' a drag that ends where it began is no step
+            e.NoteSound(at(0.5F, 3)) : e.NoteSound(at(0.5F, 2))
+            Assert.Equal("L", e.UndoName)
+        Finally
+            Directory.Delete(folder, True)
+        End Try
+    End Sub
 End Class

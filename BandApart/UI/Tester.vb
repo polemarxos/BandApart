@@ -229,6 +229,15 @@ Public Module Tester
             While Not oldSong.IsCompleted AndAlso oldClock.Elapsed.TotalSeconds < 60 : Wait(50) : End While
             Dim oldWrong = If(oldSong.IsCompletedSuccessfully, oldSong.Result, If(oldSong.IsFaulted, oldSong.Exception.ToString(), "it did not finish"))
             Say(oldWrong Is Nothing, "a song from an older version gets the new chords: " & If(oldWrong, "works"))
+            f.TestShot = Sub()
+                             Shot(f, tag & "-22-undo")
+                             Dim big = f.Size
+                             f.Size = f.MinimumSize
+                             Shot(f, tag & "-22-undo-small")
+                             f.Size = big
+                         End Sub
+            Dim undone = f.TestUndoButtons()
+            Say(undone Is Nothing, "undo and redo buttons on every tab: " & If(undone, "works"))
             Dim shots = 0
             f.TestShot = Sub()
                              shots += 1
