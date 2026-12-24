@@ -155,7 +155,8 @@ Public Module Tester
             Shot(f, tag & "-2-lyrics")
             f.TestSelect(0, 9, 1)
             Wait(300)
-            If tag = "dark-el" AndAlso Asset.Missing({ModelSpec.VocalsOnly.AssetId}).Count = 0 Then
+            If Asset.Missing({ModelSpec.VocalsOnly.AssetId}).Count = 0 Then
+                f.TestShot = Sub() Shot(f, tag & "-12-compare")
                 Dim clean = f.TestClean()
                 Dim watch = Stopwatch.StartNew()
                 While Not clean.IsCompleted AndAlso watch.Elapsed.TotalMinutes < 15 : Wait(100) : End While

@@ -61,6 +61,13 @@ Public Module SongLibrary
                 If s.Analysis Is Nothing Then s.Analysis = New SongAnalysis
                 If s.Lyrics Is Nothing Then s.Lyrics = New List(Of LyricLine)
                 s.Mix.Fix()
+                ' songs that were added before Greek titles were repaired
+                Dim title = GreekText.Fix(s.Title), artist = GreekText.Fix(s.Artist)
+                If title <> s.Title OrElse artist <> s.Artist Then
+                    s.Title = title
+                    s.Artist = artist
+                    s.Save()
+                End If
                 If s.Files Is Nothing OrElse s.Files.Count < Stems.Count OrElse s.Files.Count > Stems.Tracks OrElse s.Files.Any(Function(x) x <> Path.GetFileName(x)) Then s.Files = New Song().Files
                 If s.StemFiles().All(Function(x) File.Exists(x)) Then res.Add(s)
             Catch ex As Exception

@@ -69,9 +69,9 @@ Public Class Asset
         New Asset With {.Id = "model-demucs", .Title = "Demucs 6s", .Folder = "models", .FileName = "htdemucs_6s.onnx", .Size = 284797240,
             .Url = Hf & "kramp/htdemucs-6s-webgpu-onnx/resolve/0c850a01007f48d94900b21b49a0d0ae1a17239f/htdemucs_6s.onnx",
             .Sha256 = "a3f5050696cda4b2344d465123acb21ee699dad7d0634dba1d282497a04ac86a"},
-        New Asset With {.Id = "model-vocals", .Title = "Mel-RoFormer (vocals)", .Folder = "models", .FileName = "melband_roformer_vocals.onnx", .Size = 953292899,
-            .Url = Hf & "smank/mel-band-roformer-vocals-onnx/resolve/60cb6b4b97e41b42f7ff16c2e386f47a8cc7e50a/melband_roformer_vocals.onnx",
-            .Sha256 = "64a4f3bee48fbe7d971b23875adc924ed004c3533f49672592641dddc0f6f561"},
+        New Asset With {.Id = "model-vocals", .Title = "Kim Vocal 2", .Folder = "models", .FileName = "kim_vocal_2.onnx", .Size = 66759214,
+            .Url = Hf & "seanghay/uvr_models/resolve/6f4fc0cfb0717c9033ffed12471a53008f145b20/Kim_Vocal_2.onnx",
+            .Sha256 = "ce74ef3b6a6024ce44211a07be9cf8bc6d87728cc852a68ab34eb8e58cde9c8b"},
         New Asset With {.Id = "whisper-model", .Title = "Whisper large-v3-turbo", .Folder = "models", .FileName = "ggml-large-v3-turbo-q5_0.bin", .Size = 574041195,
             .Url = Hf & "ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin",
             .Sha256 = "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"},
@@ -81,6 +81,21 @@ Public Class Asset
         New Asset With {.Id = "whisper-cpu", .Title = "Whisper (CPU)", .Folder = "whisper-cpu", .Size = 22328333,
             .Url = Nuget & "whisper.net.runtime/1.9.6/whisper.net.runtime.1.9.6.nupkg",
             .Sha256 = "7c5b1c3891393123a7e6daa0bb9831d6aeb809e28fceeb917517e2b64ba0ff75", .Extract = WhisperFiles(False)}}
+
+    ''' <summary>Deletes a model that the app downloaded earlier and no longer uses (909 MB).</summary>
+    Public Shared Sub RemoveUnused()
+        Try
+            For Each f In {"melband_roformer_vocals.onnx", "model-vocals-64a4f3be.part"}
+                Dim p = Path.Combine(Paths.Tools, "models", f)
+                If File.Exists(p) Then
+                    File.Delete(p)
+                    Log.Write("Removed the old vocals model " & f)
+                End If
+            Next
+        Catch ex As Exception
+            Log.Write("The old vocals model could not be removed", ex)
+        End Try
+    End Sub
 
     Public Shared Function ById(id As String) As Asset
         Return All.First(Function(a) a.Id = id)

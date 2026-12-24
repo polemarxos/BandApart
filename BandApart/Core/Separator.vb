@@ -32,6 +32,7 @@ Public NotInheritable Class Separator
             so.EnableCpuMemArena = False
             so.EnableMemoryPattern = False
             so.ExecutionMode = ExecutionMode.ORT_SEQUENTIAL
+            so.AddFreeDimensionOverrideByName("batch_size", 1)
             so.LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR
             If OnGpu Then
                 Try
@@ -93,7 +94,7 @@ Public NotInheritable Class Separator
                     Dim silent = IsSilent(left) AndAlso IsSilent(right)
                     Dim out As Single()() = Nothing
                     If Not silent Then
-                        out = If(Spec.Spectral, RunSpectral(left, right, ct), RunWave(left, right, mean, std, ct))
+                        out = If(Spec.Id = "vocals", RunVocals(left, right, ct), If(Spec.Spectral, RunSpectral(left, right, ct), RunWave(left, right, mean, std, ct)))
                         If OnGpu AndAlso HasBadNumbers(out) Then Throw New GpuFailedException("The graphics card returned invalid numbers.", Nothing)
                     End If
                     Dim outCopy = out
@@ -187,7 +188,7 @@ Public NotInheritable Class Separator
         End Using
     End Function
 
-    ' ---------- Demucs and Mel-RoFormer: sound in, sound out ----------
+    ' ---------- Demucs: sound in, sound out ----------
 
     Private Function RunWave(left() As Single, right() As Single, mean As Single, std As Single, ct As CancellationToken) As Single()()
         Dim chunk = Spec.Chunk
@@ -210,6 +211,86 @@ Public NotInheritable Class Separator
             Next
         End Using
         Return res
+    End Function
+
+    ' ---------- Kim Vocal 2: spectrum in, spectrum of the vocals out ----------
+
+    Private Const VHop As Integer = 1024
+    Private Const VFrames As Integer = 256
+    Private Const VBins As Integer = 3072
+    ''' <summary>This network answers slightly too quietly.</summary>
+    Private Const VLevel As Single = 1.009F
+    Private _longFft As Fft7680
+    Private _longHann As Single()
+
+    Private Function RunVocals(left() As Single, right() As Single, ct As CancellationToken) As Single()()
+        If _longFft Is Nothing Then
+            _longFft = New Fft7680
+            _longHann = Fft.Hann(Fft7680.Size)
+        End If
+        Const size As Integer = Fft7680.Size
+        Dim len = left.Length
+        ' channels: left real, left imaginary, right real, right imaginary; then [bin, frame]
+        Dim x(4 * VBins * VFrames - 1) As Single
+        Const plane As Integer = VBins * VFrames
+        Parallel.For(0, VFrames, Sub(f)
+                                     Dim re(size - 1) As Single, im(size - 1) As Single
+                                     Dim start = f * VHop - size \ 2
+                                     For i = 0 To size - 1
+                                         Dim p = start + i
+                                         If p < 0 Then p = -p
+                                         If p >= len Then p = 2 * len - 2 - p
+                                         re(i) = left(p) * _longHann(i)
+                                         im(i) = right(p) * _longHann(i)
+                                     Next
+                                     _longFft.Forward(re, im)
+                                     ' the network was trained without the three lowest frequencies
+                                     For b = 3 To VBins - 1
+                                         Dim m = size - b, k = b * VFrames + f
+                                         x(k) = (re(b) + re(m)) * 0.5F
+                                         x(plane + k) = (im(b) - im(m)) * 0.5F
+                                         x(2 * plane + k) = (im(b) + im(m)) * 0.5F
+                                         x(3 * plane + k) = (re(m) - re(b)) * 0.5F
+                                     Next
+                                 End Sub)
+        Dim y() As Single
+        Using o = Infer(New List(Of NamedOnnxValue) From {NamedOnnxValue.CreateFromTensor("input", New DenseTensor(Of Single)(x, {1, 4, VBins, VFrames}))}, ct)
+            y = DirectCast(o.First().Value, DenseTensor(Of Single)).Buffer.ToArray()
+        End Using
+        Dim ol(len + size - 1) As Single, orr(len + size - 1) As Single, sum(len + size - 1) As Single
+        Const lanes As Integer = 8           ' frames 8 apart (8192 samples) do not overlap
+        For lane = 0 To lanes - 1
+            Dim first = lane
+            Parallel.For(0, VFrames \ lanes, Sub(q)
+                                                 Dim f = first + q * lanes
+                                                 Dim re(size - 1) As Single, im(size - 1) As Single
+                                                 re(0) = y(f) : im(0) = y(2 * plane + f)
+                                                 For b = 1 To VBins - 1
+                                                     Dim k = b * VFrames + f
+                                                     Dim lr = y(k), li = y(plane + k), rr = y(2 * plane + k), ri = y(3 * plane + k)
+                                                     re(b) = lr - ri
+                                                     im(b) = li + rr
+                                                     re(size - b) = lr + ri
+                                                     im(size - b) = rr - li
+                                                 Next
+                                                 _longFft.Inverse(re, im)
+                                                 Dim start = f * VHop
+                                                 For i = 0 To size - 1
+                                                     ol(start + i) += re(i) * _longHann(i)
+                                                     orr(start + i) += im(i) * _longHann(i)
+                                                     sum(start + i) += _longHann(i) * _longHann(i)
+                                                 Next
+                                             End Sub)
+        Next
+        Dim a(len - 1) As Single, c(len - 1) As Single
+        For i = 0 To len - 1
+            Dim w = sum(i + size \ 2)
+            If w > 0.00001F Then
+                a(i) = ol(i + size \ 2) / w * VLevel
+                c(i) = orr(i + size \ 2) / w * VLevel
+            End If
+        Next
+        Return {a, c}
     End Function
 
     ' ---------- BS-RoFormer: spectrum in, spectrum (or masks) out ----------

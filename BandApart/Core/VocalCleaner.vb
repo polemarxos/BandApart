@@ -2,6 +2,16 @@ Imports System.IO
 Imports System.Threading
 Imports System.Threading.Tasks
 
+''' <summary>What the cleaning did, to show it to the user.</summary>
+Public Class CleanReport
+    ''' <summary>How much was taken out, compared with the vocals before (dB; -60 = practically nothing).</summary>
+    Public Property RemovedDb As Double = -99
+    ''' <summary>Where it went: share of each stem, 0 to 1.</summary>
+    Public Property Share As Double() = New Double(Stems.Count - 1) {}
+    ''' <summary>The moment where the most was taken out.</summary>
+    Public Property BusiestSecond As Double
+End Class
+
 ''' <summary>
 ''' Two networks listened to the same song. Where the vocals of the first one contain clearly more than the second one
 ''' hears as a voice, the surplus is an instrument that leaked in. It is taken out of the vocals and given back to the
@@ -18,7 +28,9 @@ Public Module VocalCleaner
     ''' <param name="files">The six stems of the first network.</param>
     ''' <param name="targets">Where the new stems go; may be the same files.</param>
     ''' <param name="second">The vocals of the second network.</param>
-    Public Sub Clean(files As String(), second As String, targets As String(), ct As CancellationToken)
+    Public Function Clean(files As String(), second As String, targets As String(), ct As CancellationToken) As CleanReport
+        Dim report As New CleanReport
+        Dim moved(Stems.Count - 1) As Double, busiest = 0.0
         Dim readers(Stems.Count) As PcmReader
         Dim writers(Stems.Count - 1) As PcmWriter
         Dim done = False
@@ -37,7 +49,16 @@ Public Module VocalCleaner
                 Dim count = Math.Min(batch, parts - first)
                 Dim results(count - 1)()() As Single
                 Dim from = first
-                Parallel.For(0, count, Sub(i) results(i) = OnePart(readers, CLng(from + i) * Part, fft, win))
+                Dim gone(count - 1)() As Double
+                Parallel.For(0, count, Sub(i)
+                                           gone(i) = New Double(Stems.Count - 1) {}
+                                           results(i) = OnePart(readers, CLng(from + i) * Part, fft, win, gone(i))
+                                       End Sub)
+                For i = 0 To count - 1
+                    For k = 0 To Stems.Count - 1 : moved(k) += gone(i)(k) : Next
+                    Dim here = gone(i).Skip(1).Sum()
+                    If here > busiest Then busiest = here : report.BusiestSecond = CLng(first + i) * Part / CDbl(Pcm.Rate)
+                Next
                 For i = 0 To count - 1
                     Dim n_ = CInt(Math.Min(Part, total - CLng(first + i) * Part))
                     For k = 0 To Stems.Count - 1
@@ -56,7 +77,11 @@ Public Module VocalCleaner
             End If
         End Try
         For Each f In targets : File.Move(f & ".new", f, True) : Next
-    End Sub
+        Dim all = moved.Skip(1).Sum()
+        If moved(0) > 0 AndAlso all > 0 Then report.RemovedDb = 10 * Math.Log10(all / moved(0))
+        For k = 1 To Stems.Count - 1 : report.Share(k) = If(all > 0, moved(k) / all, 0) : Next
+        Return report
+    End Function
 
     ''' <summary>All stems together again, as input for the second network.</summary>
     Public Sub Join(files As String(), target As String, ct As CancellationToken)
@@ -85,7 +110,7 @@ Public Module VocalCleaner
         End Try
     End Sub
 
-    Private Function OnePart(readers() As PcmReader, start As Long, fft As Fft, win() As Single) As Single()()
+    Private Function OnePart(readers() As PcmReader, start As Long, fft As Fft, win() As Single, moved() As Double) As Single()()
         Const k0 As Single = Pcm.Headroom / 32767.0F
         ' one window more on both sides, so that the parts fit together exactly
         Dim len = Part + 2 * N
@@ -127,6 +152,7 @@ Public Module VocalCleaner
             Dim any = False
             For b = 0 To Half
                 Dim mine = Power(re(0), im(0), b), other = Power(re(Stems.Count), im(Stems.Count), b)
+                moved(0) += mine
                 keep(b) = If(mine < 0.0000000001, 1, Math.Min(1, Math.Sqrt(other / mine) * Tolerance))
             Next
             For b = 0 To Half
@@ -136,6 +162,7 @@ Public Module VocalCleaner
             If Not any Then Continue For
 
             For b = 0 To Half
+                Dim voice = Power(re(0), im(0), b)
                 Dim sum = 0.000000000001
                 For k = 1 To Stems.Count - 1 : sum += Power(re(k), im(k), b) : Next
                 Dim gone = 1 - smooth(b)
@@ -145,7 +172,9 @@ Public Module VocalCleaner
                     Dim w = gone * Power(re(k), im(k), b) / sum
                     share(k, b) = CSng(w)
                     given += w
+                    moved(k) += w * gone * voice
                 Next
+                moved(Stems.Count - 1) += (gone - given) * gone * voice
                 share(Stems.Count - 1, b) = CSng(gone - given)       ' "other" also gets what belongs to nobody
             Next
             For k = 0 To Stems.Count - 1

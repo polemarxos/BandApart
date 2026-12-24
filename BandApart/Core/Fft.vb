@@ -78,3 +78,56 @@ Public NotInheritable Class Fft
         Return w
     End Function
 End Class
+
+''' <summary>Transform of 15 x 512 = 7680 points: fifteen short transforms, joined by one sum over fifteen. The vocals model needs this size.</summary>
+Public NotInheritable Class Fft7680
+    Public Const Size As Integer = 7680
+    Private Const M As Integer = 512
+    Private ReadOnly _short As New Fft(M)
+    Private ReadOnly _cos(Size - 1) As Single
+    Private ReadOnly _sin(Size - 1) As Single
+
+    Public Sub New()
+        For i = 0 To Size - 1
+            _cos(i) = CSng(Math.Cos(2 * Math.PI * i / Size))
+            _sin(i) = CSng(-Math.Sin(2 * Math.PI * i / Size))
+        Next
+    End Sub
+
+    Public Sub Forward(re() As Single, im() As Single)
+        Dim a(14)() As Single, b(14)() As Single
+        For r = 0 To 14
+            Dim x(M - 1) As Single, y(M - 1) As Single
+            For i = 0 To M - 1
+                x(i) = re(i * 15 + r)
+                y(i) = im(i * 15 + r)
+            Next
+            _short.Forward(x, y)
+            a(r) = x
+            b(r) = y
+        Next
+        For k = 0 To Size - 1
+            Dim j = k And (M - 1)
+            Dim sr = a(0)(j), si = b(0)(j)
+            Dim t = 0
+            For r = 1 To 14
+                t += k
+                If t >= Size Then t -= Size
+                Dim c = _cos(t), s = _sin(t)
+                sr += a(r)(j) * c - b(r)(j) * s
+                si += a(r)(j) * s + b(r)(j) * c
+            Next
+            re(k) = sr
+            im(k) = si
+        Next
+    End Sub
+
+    ''' <summary>Inverse transform including the 1/N factor.</summary>
+    Public Sub Inverse(re() As Single, im() As Single)
+        Forward(im, re)
+        For i = 0 To Size - 1
+            re(i) *= 1.0F / Size
+            im(i) *= 1.0F / Size
+        Next
+    End Sub
+End Class

@@ -43,8 +43,8 @@ Public Class ModelSpec
     Public Property Level As Boolean
 
     ''' <summary>Knows only "voice" and "everything else". A second opinion on the vocals, see VocalCleaner.</summary>
-    Public Shared ReadOnly VocalsOnly As New ModelSpec With {.Id = "vocals", .Name = "Mel-RoFormer", .AssetId = "model-vocals", .Chunk = 352800, .HopLength = 176400,
-        .Fade = 88200, .LeadIn = 88200, .Order = {StemKind.Vocals}, .NeedVramGb = 11}
+    Public Shared ReadOnly VocalsOnly As New ModelSpec With {.Id = "vocals", .Name = "Kim Vocal 2", .AssetId = "model-vocals", .Chunk = 261120, .HopLength = 245760,
+        .Fade = 15360, .LeadIn = 15360, .Order = {StemKind.Vocals}}
 
 
     Public Shared ReadOnly All As ModelSpec() = {

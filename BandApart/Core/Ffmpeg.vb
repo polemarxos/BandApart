@@ -85,7 +85,7 @@ Public Module Ffmpeg
 
     Private Function Tag(text As String, name As String) As String
         Dim m = Regex.Match(text, "^\s+" & name & "\s*: (.*)$", RegexOptions.Multiline Or RegexOptions.IgnoreCase)
-        Return If(m.Success, m.Groups(1).Value.Trim(), "")
+        Return If(m.Success, GreekText.Fix(m.Groups(1).Value.Trim()), "")
     End Function
 
     ''' <summary>Any audio or video file -> 44.1 kHz stereo float, ready for the network.</summary>

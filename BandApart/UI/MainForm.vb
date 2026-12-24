@@ -28,6 +28,11 @@ Public Class MainForm
     ' editing
     Private ReadOnly _editBar As New Panel, _undoBtn As Btn, _redoBtn As Btn, _cutBtn As Btn, _copyBtn As Btn, _pasteBtn As Btn, _deleteBtn As Btn, _silenceBtn As Btn, _fxBtn As Btn, _recBtn As Btn, _editState As New Label
     Private _editor As SongEditor
+    ' what the vocal cleaning did, with before / after
+    Private ReadOnly _result As New Panel, _beforeBtn As Btn, _afterBtn As Btn, _keepBtn As Btn, _dropBtn As Btn
+    Private _resultText As String = "", _resultInfo As String = ""
+    Private _soloBefore As Boolean()
+    Private _toggling As Boolean
     Private _editing As Boolean          ' a change is being written
     Private _recorder As Recorder
     ' player bar
@@ -170,6 +175,26 @@ Public Class MainForm
         _content.Controls.Add(_mixer)
         _content.Controls.Add(_lyricsPage)
         _content.Controls.Add(_editBar)
+        _beforeBtn = New Btn(Lang.T("Πριν", "Before"))
+        _afterBtn = New Btn(Lang.T("Μετά", "After"))
+        _keepBtn = New Btn(Lang.T("Κράτησέ το", "Keep"), "check", Look.Primary)
+        _dropBtn = New Btn(Lang.T("Αναίρεση", "Undo"), "undo")
+        _result.Dock = DockStyle.Top
+        _result.Height = Dip(64)
+        _result.BackColor = Theme.Back
+        _result.Visible = False
+        For Each b In {_beforeBtn, _afterBtn, _keepBtn, _dropBtn}
+            b.TabStop = False
+            _result.Controls.Add(b)
+        Next
+        AddHandler _result.Resize, Sub() LayoutResult()
+        AddHandler _result.Paint, AddressOf PaintResult
+        AddHandler _beforeBtn.Click, Sub() CompareVocals(False)
+        AddHandler _afterBtn.Click, Sub() CompareVocals(True)
+        AddHandler _keepBtn.Click, Sub() FinishCompare(True)
+        AddHandler _dropBtn.Click, Sub() FinishCompare(False)
+        _content.Controls.Add(_result)
+        LayoutResult()
 
         ' ---------- player ----------
         _bar.Dock = DockStyle.Bottom
@@ -306,6 +331,7 @@ Public Class MainForm
     Protected Overrides Async Sub OnShown(e As EventArgs)
         MyBase.OnShown(e)
         Updater.RemoveOld()
+        Asset.RemoveUnused()
         If Program.SelfTest IsNot Nothing Then Return
         Try
             Dim info = Await Updater.CheckAsync()
@@ -484,6 +510,7 @@ Public Class MainForm
         _player.Pause()
         StopPractice(True)
         Dim at = _engine.Position
+        If Not _toggling Then HideResult()          ' another change: the comparison is over
         _editing = True
         _editState.Text = name & "…"
         UpdateEditBar()
@@ -612,6 +639,83 @@ Public Class MainForm
         Return Lang.T("Βγάλε όργανα από τη φωνή…", "Remove instruments from the vocals…")
     End Function
 
+    Private Sub LayoutResult()
+        Dim x = _result.Width - Dip(28)
+        For Each b In {_dropBtn, _keepBtn, _afterBtn, _beforeBtn}
+            x -= b.Width
+            b.Location = New Point(x, Dip(10))
+            x -= Dip(If(b Is _keepBtn, 18, 6))
+        Next
+        _result.Invalidate()
+    End Sub
+
+    Private Sub PaintResult(sender As Object, e As PaintEventArgs)
+        Dim r = New Rectangle(Dip(16), 0, _result.Width - Dip(28), Dip(56))
+        Theme.Fill(e.Graphics, r, Dip(10), Theme.Panel)
+        Theme.Border(e.Graphics, r, Dip(10), Theme.Accent)
+        Dim w = _beforeBtn.Left - r.X - Dip(24)
+        Theme.Text(e.Graphics, _resultText, Theme.F(10, True), New Rectangle(r.X + Dip(14), Dip(8), w, Dip(20)), Theme.Ink, LeftText)
+        Theme.Text(e.Graphics, _resultInfo, Theme.F(9), New Rectangle(r.X + Dip(14), Dip(29), w, Dip(18)), Theme.Dim_, LeftText)
+    End Sub
+
+    ''' <summary>Shows what was moved out of the vocals and plays only them, at the moment where most was found.</summary>
+    Private Sub ShowResult(report As CleanReport)
+        If _engine Is Nothing Then Return
+        Dim little = report.RemovedDb < -38
+        Dim where = Enumerable.Range(1, Stems.Count - 1).OrderByDescending(Function(k) report.Share(k)).Where(Function(k) report.Share(k) >= 0.08).Take(3).Select(Function(k) $"{Stems.Name(k)} {CInt(report.Share(k) * 100)}%")
+        _resultText = If(little, Lang.T("Σχεδόν τίποτα δεν βρέθηκε μέσα στη φωνή", "Almost nothing was found in the vocals"),
+                         Lang.T("Βγήκαν από τη φωνή: ", "Taken out of the vocals: ") & String.Join(", ", where))
+        _resultInfo = Lang.T("Ακούς μόνο τη φωνή, από το ", "You hear only the vocals, from ") & Fmt.Time(report.BusiestSecond) & Lang.T(". Σύγκρινε πριν και μετά.", ". Compare before and after.")
+        ShowTab(0)
+        _soloBefore = CType(_engine.State.Solo.Clone(), Boolean())
+        For k = 0 To _engine.State.Solo.Length - 1 : _engine.State.Solo(k) = (k = 0) : Next
+        _beforeBtn.Checked = False
+        _afterBtn.Checked = True
+        _result.Visible = True
+        _result.Invalidate()
+        _mixer.Redraw()
+        _head.Invalidate()
+        SeekTo(report.BusiestSecond)
+        If Program.SelfTest Is Nothing AndAlso Not _player.Playing Then TogglePlay()
+    End Sub
+
+    Private Sub HideResult()
+        If Not _result.Visible AndAlso _soloBefore Is Nothing Then Return
+        _result.Visible = False
+        If _soloBefore IsNot Nothing AndAlso _song IsNot Nothing Then _song.Mix.Solo = _soloBefore
+        _soloBefore = Nothing
+        _mixer.Redraw()
+        SaveSong()
+    End Sub
+
+    ''' <summary>Switches between the vocals before and after, without losing the place in the song.</summary>
+    Private Async Function CompareAsync(after As Boolean) As Task
+        If _editor Is Nothing OrElse _editing OrElse after = _afterBtn.Checked Then Return
+        Dim playing = _player.Playing
+        _toggling = True
+        Try
+            If after Then
+                Await EditAsync(Lang.T("Μετά", "After"), Sub(ct) _editor.Redo(), _mixer.Chosen)
+            Else
+                Await EditAsync(Lang.T("Πριν", "Before"), Sub(ct) _editor.Undo(), _mixer.Chosen)
+            End If
+        Finally
+            _toggling = False
+        End Try
+        _afterBtn.Checked = after
+        _beforeBtn.Checked = Not after
+        If playing AndAlso _player IsNot Nothing AndAlso Not _player.Playing Then TogglePlay()
+    End Function
+
+    Private Async Sub CompareVocals(after As Boolean)
+        Await CompareAsync(after)
+    End Sub
+
+    Private Async Sub FinishCompare(keep As Boolean)
+        Await CompareAsync(keep)
+        HideResult()
+    End Sub
+
     ''' <summary>For a song where piano or guitar is heard in the vocals. Can be undone.</summary>
     Private Async Sub CleanVocals()
         Dim song = _song
@@ -634,6 +738,8 @@ Public Class MainForm
                 _card.Invalidate()
             End Sub)
         Dim second As String = Nothing, failure As Exception = Nothing
+        Dim watch = Stopwatch.StartNew()
+        Log.Write($"Clean vocals on {If(gpu Is Nothing, "CPU", gpu.Name)}")
         Dim files = String.Join("|", song.Files)
         Try
             Dim ct = _job.Token
@@ -653,10 +759,16 @@ Public Class MainForm
             Else
                 Dim name = Lang.T("Καθαρισμός φωνής", "Clean vocals")
                 If song Is _song Then
-                    Await EditAsync(name, Sub(ct) _editor.CleanVocals(second, name, ct), _mixer.Chosen)
+                    Dim report2 As CleanReport = Nothing
+                    Await EditAsync(name, Sub(ct) report2 = _editor.CleanVocals(second, name, ct), _mixer.Chosen)
+                    If report2 IsNot Nothing AndAlso song Is _song Then
+                        Log.Write($"Clean vocals: {watch.Elapsed.TotalSeconds:0} s, removed {report2.RemovedDb:0.0} dB")
+                        ShowResult(report2)
+                    End If
                 Else
                     Try
                         Await Task.Run(Sub() Call New SongEditor(song).CleanVocals(second, name, CancellationToken.None))
+                        MsgDialog.Info(Me, Lang.T("Η φωνή καθαρίστηκε", "The vocals are clean"), song.Display() & vbCrLf & vbCrLf & Lang.T("Άνοιξέ το από τη βιβλιοθήκη για να το ακούσεις.", "Open it from the library to listen."))
                     Catch ex As Exception
                         Log.Write("Clean vocals", ex)
                         failure = ex
@@ -823,6 +935,7 @@ Public Class MainForm
 
     Private Sub CloseSong()
         StopRecording(False)
+        HideResult()
         If _saveTimer.Enabled Then _saveTimer.Stop() : SaveSong()
         _player?.Dispose()
         _player = Nothing
@@ -1421,13 +1534,25 @@ Public Class MainForm
     End Function
 
     ''' <summary>Cleans the vocals through the same command as the user. True when it can be undone afterwards.</summary>
+    Friend TestShot As Action
+
     Friend Async Function TestClean() As Task(Of Boolean)
         Dim before = _editor.UndoName
         CleanVocals()
         While _job IsNot Nothing OrElse _editing : Await Task.Delay(100) : End While
         Await Task.Delay(1000)          ' the temporary file goes last
         Log.Write($"Clean test: undo was '{before}', is '{_editor.UndoName}'")
-        Dim ok = before Is Nothing AndAlso _editor.UndoName IsNot Nothing AndAlso Not File.Exists(Path.Combine(_song.Folder, "second.tmp"))
+        Dim shown = _result.Visible AndAlso _engine.State.Gain(0) > 0 AndAlso _engine.State.Gain(4) = 0
+        Dim cleaned = _song.Files(0)
+        Await CompareAsync(False)
+        shown = shown AndAlso _song.Files(0) <> cleaned AndAlso _beforeBtn.Checked
+        Await CompareAsync(True)
+        shown = shown AndAlso _song.Files(0) = cleaned AndAlso _result.Visible
+        TestShot?.Invoke()
+        FinishCompare(True)
+        shown = shown AndAlso Not _result.Visible AndAlso _engine.State.Gain(4) > 0 AndAlso _song.Files(0) = cleaned
+        If Not shown Then Log.Write("Clean test: the comparison did not work")
+        Dim ok = shown AndAlso before Is Nothing AndAlso _editor.UndoName IsNot Nothing AndAlso Not File.Exists(Path.Combine(_song.Folder, "second.tmp"))
         Await EditAsync("undo", Sub(ct) _editor.Undo(), Nothing)
         Return ok AndAlso Not _editor.IsChanged
     End Function

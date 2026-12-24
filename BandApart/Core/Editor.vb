@@ -371,14 +371,16 @@ Public NotInheritable Class SongEditor
     End Sub
 
     ''' <summary>Gives instruments that leaked into the vocals back to their own tracks.</summary>
-    Public Sub CleanVocals(second As String, name As String, ct As CancellationToken)
+    Public Function CleanVocals(second As String, name As String, ct As CancellationToken) As CleanReport
+        Dim report As CleanReport = Nothing
         Commit(name,
             Sub()
                 Dim targets = Enumerable.Range(0, Stems.Count).Select(Function(k) NewFile(k)).ToArray()
-                VocalCleaner.Clean(Song.StemFiles().Take(Stems.Count).ToArray(), second, targets, ct)
+                report = VocalCleaner.Clean(Song.StemFiles().Take(Stems.Count).ToArray(), second, targets, ct)
                 For k = 0 To Stems.Count - 1 : Song.Files(k) = Path.GetFileName(targets(k)) : Next
             End Sub)
-    End Sub
+        Return report
+    End Function
 
     ' ---------- recording ----------
 

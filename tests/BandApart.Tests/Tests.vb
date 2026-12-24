@@ -21,6 +21,40 @@ Public Class CoreTests
         Next
     End Sub
 
+    <Fact> Public Sub Fft7680_MatchesTheDefinitionAndComesBack()
+        Dim f As New Fft7680, a = Noise(7680, 1), b = Noise(7680, 2)
+        Dim re = CType(a.Clone(), Single()), im = CType(b.Clone(), Single())
+        f.Forward(re, im)
+        For Each k In {0, 1, 511, 512, 3000, 7679}
+            Dim x = 0.0, y = 0.0
+            For i = 0 To 7679
+                Dim w = -2 * Math.PI * (CLng(i) * k Mod 7680) / 7680
+                x += a(i) * Math.Cos(w) - b(i) * Math.Sin(w)
+                y += a(i) * Math.Sin(w) + b(i) * Math.Cos(w)
+            Next
+            Assert.InRange(re(k) - x, -0.002, 0.002)
+            Assert.InRange(im(k) - y, -0.002, 0.002)
+        Next
+        f.Inverse(re, im)
+        For i = 0 To 7679 : Assert.InRange(re(i) - a(i), -0.00001F, 0.00001F) : Next
+    End Sub
+
+    <Theory>
+    <InlineData("Öôáßù êé åãþ", "Φταίω κι εγώ")>
+    <InlineData("Ðïýëïò - Óôïõ 'ðá", "Πούλος - Στου 'πα")>
+    <InlineData("ÁãÜðç (Live)", "Αγάπη (Live)")>
+    <InlineData("FF.C.", "FF.C.")>
+    <InlineData("Björk", "Björk")>
+    <InlineData("Déjà vu à la été", "Déjà vu à la été")>
+    <InlineData("Sigur Rós – Ágætis byrjun", "Sigur Rós – Ágætis byrjun")>
+    <InlineData("Mötley Crüe", "Mötley Crüe")>
+    <InlineData("Ça ira", "Ça ira")>
+    <InlineData("Φταίω", "Φταίω")>
+    <InlineData("", "")>
+    Public Sub GreekTitles(raw As String, want As String)
+        Assert.Equal(want, GreekText.Fix(raw))
+    End Sub
+
     <Fact> Public Sub Windows_CoverTheWholeSong()
         For Each m In ModelSpec.All.Append(ModelSpec.VocalsOnly)
             Dim w = Separator.MakeWindow(m.Chunk, m.Fade)
@@ -111,7 +145,9 @@ Public Class CoreTests
         For i = 0 To n - 1 : x(i) = voice(i) : Next
         Using w As New PcmWriter(second) : w.Write(x, x, 0, n) : End Using
         Dim drums = File.ReadAllBytes(files(1))
-        VocalCleaner.Clean(files, second, files, CancellationToken.None)
+        Dim report = VocalCleaner.Clean(files, second, files, CancellationToken.None)
+        Assert.True(report.Share(4) > 0.9)
+        Assert.InRange(report.RemovedDb, -12.0, -3.0)
         Dim l() As Single = Nothing, r() As Single = Nothing
         SongEditor.ReadPart(files(0), 0, n, l, r)
         Assert.True(Difference(l, voice, n) < 0.01, "piano left in the vocals: " & Difference(l, voice, n))
@@ -314,6 +350,14 @@ Public Class RealTests
         Dim s = Await Job.SeparateAsync(Environment.GetEnvironmentVariable("BANDAPART_SONG"), ModelSpec.ById(id), False, -1, Sub(p) File.AppendAllText(Path.Combine(Root, "progress.log"), $"{clock.Elapsed.TotalSeconds:0.0} {p.Stage} {p.Fraction:0.00} {p.Detail}" & vbLf), CancellationToken.None)
         File.WriteAllText(Path.Combine(Root, id & ".txt"), s.Folder)
     End Function
+
+    ''' <summary>The vocals model through the app's own code.</summary>
+    <Fact> Public Sub VocalsOnly()
+        If Root Is Nothing OrElse Not Environment.GetEnvironmentVariable("BANDAPART_MODELS").Contains("vocals") Then Return
+        Using sep As New Separator(ModelSpec.VocalsOnly, Path.Combine(Root, "kim2.onnx"), -1)
+            sep.Run(Path.Combine(Root, "mix.f32"), {Path.Combine(Root, "kim.pcm")}, Nothing, CancellationToken.None)
+        End Using
+    End Sub
 
     <Fact> Public Async Function Export() As Task
         If Root Is Nothing OrElse Not Environment.GetEnvironmentVariable("BANDAPART_MODELS").Contains("export") Then Return

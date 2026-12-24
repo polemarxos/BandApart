@@ -39,7 +39,7 @@ Everything runs on your own computer: no account, no uploads, no subscription. B
 |---|---|---|---|
 | BS-RoFormer SW | 676 MB | 8 GB | best quality |
 | BS-RoFormer SW Lite | 336 MB | 4 GB | same network in shorter pieces |
-| Mel-RoFormer (clean vocals) | 909 MB | 11 GB | only for "Remove instruments from the vocals" (right-click a song): what leaked goes back to its own track |
+| Kim Vocal 2 | 64 MB | 1 GB | only for "Remove instruments from the vocals" (right-click a song): what leaked goes back to its own track, with a before/after comparison |
 | Demucs 6s | 272 MB | 2 GB, or no graphics card | fast; piano is its weak point |
 
 BandApart picks one by your graphics card; you can choose another in the settings. It uses DirectML, so NVIDIA, AMD and Intel cards work.
@@ -57,9 +57,8 @@ BandApart is MIT. It downloads these from their own pages and checks each file's
 - [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT) and [DirectML](https://www.nuget.org/packages/Microsoft.AI.DirectML) (Microsoft licence)
 - [FFmpeg](https://ffmpeg.org) (GPL build from [imageio-ffmpeg](https://pypi.org/project/imageio-ffmpeg/)), run as a separate program
 - [Demucs](https://github.com/facebookresearch/demucs) (MIT)
-- [Mel-Band RoFormer vocals](https://huggingface.co/KimberleyJSN/melbandroformer) by Kimberley Jensen (MIT)
 - [Whisper](https://github.com/openai/whisper) (MIT) through [Whisper.net](https://github.com/sandrohanea/whisper.net) (MIT)
-- BS-RoFormer SW: the architecture is open, but **the trained weights were published without a stated licence**. They are not part of BandApart. Use them privately, or choose Demucs in the settings.
+- BS-RoFormer SW, and Kim Vocal 2 from [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui): **the trained weights were published without a stated licence**. They are not part of BandApart. Use them privately; Demucs, which you can choose in the settings, is MIT.
 
 It also contains [NAudio](https://github.com/naudio/NAudio) (MIT).
 
