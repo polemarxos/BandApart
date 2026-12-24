@@ -1,0 +1,498 @@
+Imports System.Drawing
+Imports System.Drawing.Drawing2D
+Imports System.IO
+Imports System.Threading.Tasks
+Imports System.Windows.Forms
+
+''' <summary>Loudness of each stem per 1024 frames, for drawing the waveforms.</summary>
+Public Class Peaks
+    Public Data(Stems.Count - 1)() As Byte
+    Public Highest As Byte = 1
+
+    Public Shared Function Load(song As Song) As Peaks
+        Dim r As New Peaks
+        Dim files = song.StemFiles()
+        Dim n = CInt((New FileInfo(files(0)).Length \ 4 + Pcm.PeakBlock - 1) \ Pcm.PeakBlock)
+        Dim cache = Path.Combine(song.Folder, "peaks.bin")
+        Try
+            If File.Exists(cache) AndAlso New FileInfo(cache).Length = CLng(n) * Stems.Count Then
+                Dim all = File.ReadAllBytes(cache)
+                For s = 0 To Stems.Count - 1
+                    r.Data(s) = New Byte(n - 1) {}
+                    Array.Copy(all, s * n, r.Data(s), 0, n)
+                Next
+                r.FindHighest()
+                Return r
+            End If
+        Catch ex As IOException
+            Log.Write("Peaks cache", ex)
+        End Try
+        Parallel.For(0, Stems.Count, Sub(s)
+                                         Dim d(n - 1) As Byte
+                                         Const many As Integer = 64
+                                         Dim buf(Pcm.PeakBlock * 2 * many - 1) As Short
+                                         Using rd As New PcmReader(files(s))
+                                             For first = 0 To n - 1 Step many
+                                                 rd.Read(CLng(first) * Pcm.PeakBlock, buf, Pcm.PeakBlock * many)
+                                                 For b = 0 To Math.Min(many, n - first) - 1
+                                                     Dim top = 0
+                                                     For i = b * Pcm.PeakBlock * 2 To (b + 1) * Pcm.PeakBlock * 2 - 1
+                                                         Dim a = Math.Abs(CInt(buf(i)))
+                                                         If a > top Then top = a
+                                                     Next
+                                                     d(first + b) = CByte(Math.Min(255, top \ 128))
+                                                 Next
+                                             Next
+                                         End Using
+                                         r.Data(s) = d
+                                     End Sub)
+        r.FindHighest()
+        Try
+            File.WriteAllBytes(cache, r.Data.SelectMany(Function(x) x).ToArray())
+        Catch ex As Exception
+            Log.Write("Peaks cache could not be saved", ex)
+        End Try
+        Return r
+    End Function
+
+    Private Sub FindHighest()
+        For Each d In Data
+            For Each b In d
+                If b > Highest Then Highest = b
+            Next
+        Next
+    End Sub
+End Class
+
+''' <summary>Time ruler, chords and one lane per instrument with its volume, mute, solo and pan.</summary>
+Public Class MixerView
+    Inherits Control
+
+    Private Enum Part
+        None
+        Mute
+        Solo
+        Volume
+        Pan
+        Wave
+        Ruler
+    End Enum
+
+    Private _song As Song, _engine As MixEngine, _peaks As Peaks
+    Private _cache As Bitmap, _dirty As Boolean = True
+    Private _from As Double, _to As Double = 1          ' visible part in seconds
+    Private _hotPart As Part, _hotLane As Integer = -1
+    Private _dragPart As Part, _dragLane As Integer, _dragStart As Double
+    Private ReadOnly _level(Stems.Count - 1) As Single
+    Private _pos As Double
+    Public Property ChordShift As Integer
+
+    Public Event SeekTo As EventHandler(Of Double)
+    Public Event LoopDrawn As EventHandler
+    Public Event MixChanged As EventHandler
+
+    Public Sub New()
+        SetStyle(ControlStyles.UserPaint Or ControlStyles.AllPaintingInWmPaint Or ControlStyles.OptimizedDoubleBuffer Or ControlStyles.ResizeRedraw, True)
+        SetStyle(ControlStyles.Selectable, False)
+    End Sub
+
+    Public Sub Open(song As Song, engine As MixEngine)
+        _song = song
+        _engine = engine
+        _peaks = Nothing
+        _from = 0
+        _to = If(song Is Nothing, 1, Math.Max(1, song.Seconds))
+        _pos = 0
+        Array.Clear(_level)
+        Redraw()
+    End Sub
+
+    Public Sub SetPeaks(song As Song, p As Peaks)
+        If song Is _song Then _peaks = p : Redraw()
+    End Sub
+
+    Public Sub Redraw()
+        _dirty = True
+        Invalidate()
+    End Sub
+
+    ''' <summary>Called about 30 times a second while playing.</summary>
+    Public Sub Tick(seconds As Double, playing As Boolean)
+        If _engine Is Nothing Then Return
+        Dim old = _pos
+        _pos = seconds
+        If playing AndAlso _dragPart = Part.None Then
+            Dim span = _to - _from
+            If span < _song.Seconds - 0.01 AndAlso (seconds > _to - span * 0.08 OrElse seconds < _from) Then
+                SetRange(seconds - span * 0.1, span)
+            End If
+        End If
+        Dim levels = False
+        For s = 0 To Stems.Count - 1
+            Dim p = If(playing, _engine.TakePeak(s), 0F)
+            Dim v = Math.Max(p, _level(s) * 0.82F)
+            If v < 0.002F Then v = 0
+            If v <> _level(s) Then _level(s) = v : levels = True
+        Next
+        If levels OrElse old <> seconds Then Invalidate()
+    End Sub
+
+    ' ---------- geometry ----------
+
+    Private Function HeadWidth() As Integer
+        Return Dip(264)
+    End Function
+    Private Function RulerHeight() As Integer
+        Return Dip(26)
+    End Function
+    Private Function TopHeight() As Integer
+        Return RulerHeight() + Dip(30)
+    End Function
+    Private Function LaneHeight() As Integer
+        Return Math.Clamp((Height - TopHeight() - Dip(8)) \ Stems.Count, Dip(44), Dip(120))
+    End Function
+    Private Function Lane(k As Integer) As Rectangle
+        Return New Rectangle(0, TopHeight() + k * LaneHeight(), Width, LaneHeight())
+    End Function
+    Private Function MuteRect(k As Integer) As Rectangle
+        Dim l = Lane(k)
+        Return New Rectangle(HeadWidth() - Dip(74), l.Y + LineOne(l), Dip(28), Dip(22))
+    End Function
+    Private Function SoloRect(k As Integer) As Rectangle
+        Dim r = MuteRect(k)
+        r.X += Dip(34)
+        Return r
+    End Function
+    Private Shared Function LineOne(l As Rectangle) As Integer
+        Return Math.Max(Dip(1), l.Height \ 2 - Dip(23))
+    End Function
+    Private Function VolumeRect(k As Integer) As Rectangle
+        Dim l = Lane(k)
+        Return New Rectangle(Dip(46), l.Y + LineOne(l) + Dip(25), Dip(126), Dip(18))
+    End Function
+    Private Function PanRect(k As Integer) As Rectangle
+        Dim r = VolumeRect(k)
+        Return New Rectangle(HeadWidth() - Dip(74), r.Y, Dip(62), r.Height)
+    End Function
+    Private Function WaveWidth() As Integer
+        Return Math.Max(1, Width - HeadWidth() - Dip(12))
+    End Function
+    Private Function XOf(seconds As Double) As Integer
+        Return HeadWidth() + CInt(Math.Clamp((seconds - _from) / (_to - _from) * WaveWidth(), -100000.0, 100000.0))
+    End Function
+    Private Function SecondsAt(x As Integer) As Double
+        Return Math.Clamp(_from + (x - HeadWidth()) / CDbl(WaveWidth()) * (_to - _from), 0, _song.Seconds)
+    End Function
+
+    Private Sub SetRange(from As Double, span As Double)
+        span = Math.Clamp(span, Math.Min(4, _song.Seconds), _song.Seconds)
+        _from = Math.Clamp(from, 0, _song.Seconds - span)
+        _to = _from + span
+        Redraw()
+    End Sub
+
+    ' ---------- drawing ----------
+
+    Protected Overrides Sub OnPaint(e As PaintEventArgs)
+        Dim g = e.Graphics
+        If _song Is Nothing OrElse _engine Is Nothing OrElse Width < HeadWidth() + Dip(40) OrElse Height < Dip(60) Then
+            g.Clear(Theme.Back)
+            Return
+        End If
+        If _cache Is Nothing OrElse _cache.Width <> Width OrElse _cache.Height <> Height Then
+            _cache?.Dispose()
+            _cache = New Bitmap(Width, Height, Imaging.PixelFormat.Format32bppPArgb)
+            _dirty = True
+        End If
+        If _dirty Then
+            Using c = Graphics.FromImage(_cache) : DrawStatic(c) : End Using
+            _dirty = False
+        End If
+        g.DrawImageUnscaled(_cache, 0, 0)
+        DrawLive(g)
+    End Sub
+
+    Private Sub DrawStatic(g As Graphics)
+        g.Clear(Theme.Back)
+        Dim hw = HeadWidth(), ww = WaveWidth()
+        ' ruler
+        Dim span = _to - _from
+        Dim gap = {0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1800.0}.FirstOrDefault(Function(x) x / span * ww > Dip(70), 3600.0)
+        Dim t = Math.Ceiling(_from / gap) * gap
+        Using pen As New Pen(Theme.Line)
+            While t <= _to
+                Dim x = XOf(t)
+                g.DrawLine(pen, x, Dip(18), x, Height)
+                Dim label = If(gap < 1, Fmt.Time(t) & "." & CInt((t - Math.Floor(t)) * 10), Fmt.Time(t))
+                If x + Dip(40) < Width Then Theme.Text(g, label, Theme.F(8), New Rectangle(x + Dip(4), 0, Dip(60), RulerHeight()), Theme.Dim_, LeftText)
+                t += gap
+            End While
+        End Using
+        Theme.Text(g, Lang.T("Σύρε στον χάρακα για επανάληψη", "Drag the ruler to loop"), Theme.F(8), New Rectangle(Dip(16), 0, hw - Dip(24), RulerHeight()), Theme.Dim_, LeftText)
+        ' chords
+        Theme.Text(g, Lang.T("Συγχορδίες", "Chords"), Theme.F(9, True), New Rectangle(Dip(16), RulerHeight(), hw - Dip(24), Dip(26)), Theme.Dim_, LeftText)
+        g.SetClip(New Rectangle(hw, 0, ww, Height))
+        For Each c In _song.Analysis.Chords
+            If c.Finish < _from OrElse c.Start > _to Then Continue For
+            Dim x0 = XOf(c.Start), x1 = XOf(c.Finish)
+            Dim r = New Rectangle(x0 + 1, RulerHeight() + Dip(1), Math.Max(1, x1 - x0 - 2), Dip(23))
+            Theme.Fill(g, r, Dip(4), Theme.Raised)
+            Dim name = Analyzer.Transpose(c.Name, ChordShift)
+            If TextWidth(name, Theme.F(9, True)) <= r.Width - Dip(2) Then Theme.Text(g, name, Theme.F(9, True), r, Theme.Ink, CenterText)
+        Next
+        g.ResetClip()
+        ' lanes
+        For k = 0 To Stems.Count - 1
+            Dim l = Lane(k)
+            Dim area = New Rectangle(hw, l.Y + Dip(3), ww, l.Height - Dip(6))
+            Theme.Fill(g, area, Dip(6), Theme.Panel)
+            Dim on_ = _engine.State.Gain(k) > 0
+            Dim col = If(on_, Theme.StemColor(k), Theme.Mix(Theme.Dim_, Theme.Panel, 0.6))
+            If _peaks IsNot Nothing Then DrawWave(g, area, _peaks.Data(k), Theme.Mix(col, Theme.Panel, 0.12))
+        Next
+    End Sub
+
+    Private Sub DrawWave(g As Graphics, area As Rectangle, data() As Byte, c As Color)
+        Dim perSecond = Pcm.Rate / CDbl(Pcm.PeakBlock)
+        Dim mid = area.Y + area.Height / 2.0
+        Dim half = (area.Height - Dip(8)) / 2.0
+        Dim top As Double = Math.Max(24, CInt(_peaks.Highest))
+        Using b As New SolidBrush(c)
+            Dim bar = Math.Max(2, Dip(2)), stride = bar + Math.Max(1, Dip(1))
+            For x = 0 To area.Width - bar Step stride
+                Dim a = CInt(Math.Floor((_from + (_to - _from) * x / area.Width) * perSecond))
+                Dim z = CInt(Math.Ceiling((_from + (_to - _from) * (x + stride) / area.Width) * perSecond))
+                Dim m = 0
+                For i = Math.Max(0, a) To Math.Min(data.Length, Math.Max(z, a + 1)) - 1
+                    If data(i) > m Then m = data(i)
+                Next
+                Dim h = Math.Max(0.5, half * Math.Pow(m / top, 0.8))
+                g.FillRectangle(b, CSng(area.X + x), CSng(mid - h), bar, CSng(h * 2))
+            Next
+        End Using
+    End Sub
+
+    Private Sub DrawLive(g As Graphics)
+        Dim hw = HeadWidth()
+        Dim wave = New Rectangle(hw, 0, WaveWidth(), Lane(Stems.Count - 1).Bottom)
+        ' loop
+        If _engine.LoopEnd > _engine.LoopStart Then
+            Dim x0 = Math.Max(hw, XOf(_engine.LoopStart / Pcm.Rate)), x1 = Math.Min(wave.Right, XOf(_engine.LoopEnd / Pcm.Rate))
+            If x1 > x0 Then
+                Dim c = If(_engine.LoopOn, Theme.Accent, Theme.Dim_)
+                Using b As New SolidBrush(Color.FromArgb(If(_engine.LoopOn, 40, 18), c)), edge As New SolidBrush(c)
+                    g.FillRectangle(b, x0, 0, x1 - x0, wave.Bottom)
+                    g.FillRectangle(edge, x0, 0, x1 - x0, Dip(3))
+                    g.FillRectangle(edge, x0, 0, Dip(2), wave.Bottom)
+                    g.FillRectangle(edge, x1 - Dip(2), 0, Dip(2), wave.Bottom)
+                End Using
+            End If
+        End If
+        ' lane controls
+        For k = 0 To Stems.Count - 1
+            Dim l = Lane(k)
+            Dim st = _engine.State
+            Dim col = Theme.StemColor(k)
+            Dim audible = st.Gain(k) > 0
+            Dim y1 = l.Y + LineOne(l)
+            Theme.Fill(g, New Rectangle(Dip(8), l.Y + Dip(6), Dip(4), l.Height - Dip(12)), Dip(2), If(audible, col, Theme.Hover))
+            Icons.Draw(g, Stems.Ids(k), New Rectangle(Dip(18), y1, Dip(22), Dip(22)), If(audible, col, Theme.Dim_))
+            Theme.Text(g, Stems.Name(k), Theme.F(10, True), New Rectangle(Dip(46), y1, hw - Dip(126), Dip(22)), If(audible, Theme.Ink, Theme.Dim_), LeftText)
+            Toggle(g, MuteRect(k), "M", st.Mute(k), Theme.Danger, _hotLane = k AndAlso _hotPart = Part.Mute)
+            Toggle(g, SoloRect(k), "S", st.Solo(k), If(Theme.Dark, Color.FromArgb(255, 200, 60), Color.FromArgb(200, 130, 0)), _hotLane = k AndAlso _hotPart = Part.Solo)
+            ' volume, with the current level inside
+            Dim v = VolumeRect(k)
+            Dim bar = New Rectangle(v.X, v.Y + v.Height \ 2 - Dip(3), v.Width, Dip(6))
+            Theme.Fill(g, bar, Dip(3), Theme.Hover)
+            Dim px = CInt(v.Width * st.Volume(k) / 1.5)
+            Theme.Fill(g, New Rectangle(bar.X, bar.Y, px, bar.Height), Dip(3), Theme.Mix(If(audible, col, Theme.Dim_), Theme.Back, 0.55))
+            Dim lv = CInt(v.Width * Math.Min(1, Math.Sqrt(_level(k))))
+            If lv > Dip(3) Then Theme.Fill(g, New Rectangle(bar.X, bar.Y, lv, bar.Height), Dip(3), col)
+            Dim old = g.SmoothingMode
+            g.SmoothingMode = SmoothingMode.AntiAlias
+            Using b As New SolidBrush(If(Theme.Dark, Color.White, Theme.Ink))
+                g.FillEllipse(b, bar.X + px - Dip(6), v.Y + v.Height \ 2 - Dip(6), Dip(12), Dip(12))
+            End Using
+            g.SmoothingMode = old
+            ' pan
+            Dim p = PanRect(k)
+            Dim pc = p.X + p.Width \ 2, py = p.Y + p.Height \ 2
+            Theme.Fill(g, New Rectangle(p.X, py - Dip(1), p.Width, Dip(3)), Dip(1), Theme.Hover)
+            Theme.Fill(g, New Rectangle(pc - Dip(1), py - Dip(4), Dip(2), Dip(9)), 0, Theme.Dim_)
+            Dim pp = pc + CInt((p.Width \ 2 - Dip(5)) * st.Pan(k))
+            Theme.Fill(g, New Rectangle(pp - Dip(4), py - Dip(4), Dip(9), Dip(9)), Dip(4), If(st.Pan(k) = 0, Theme.Dim_, col))
+        Next
+        ' play position
+        Dim xp = XOf(_pos)
+        If xp >= hw AndAlso xp <= wave.Right Then
+            Using b As New SolidBrush(Theme.Ink)
+                g.FillRectangle(b, xp - Dip(1), 0, Math.Max(2, Dip(2)), wave.Bottom)
+                g.SmoothingMode = SmoothingMode.AntiAlias
+                g.FillPolygon(b, {New Point(xp - Dip(6), 0), New Point(xp + Dip(6), 0), New Point(xp, Dip(9))})
+                g.SmoothingMode = SmoothingMode.Default
+            End Using
+        End If
+    End Sub
+
+    Private Shared Sub Toggle(g As Graphics, r As Rectangle, t As String, isOn As Boolean, c As Color, hot As Boolean)
+        Theme.Fill(g, r, Dip(5), If(isOn, c, If(hot, Theme.Hover, Theme.Raised)))
+        Theme.Text(g, t, Theme.F(8.5F, True), r, If(isOn, If(t = "S" AndAlso Theme.Dark, Color.Black, Color.White), Theme.Dim_), CenterText)
+    End Sub
+
+    ' ---------- mouse ----------
+
+    Private Function Find(p As Point, ByRef laneNo As Integer) As Part
+        laneNo = -1
+        If _song Is Nothing Then Return Part.None
+        If p.Y < TopHeight() Then Return If(p.X >= HeadWidth(), Part.Ruler, Part.None)
+        For k = 0 To Stems.Count - 1
+            If Not Lane(k).Contains(p) Then Continue For
+            laneNo = k
+            If MuteRect(k).Contains(p) Then Return Part.Mute
+            If SoloRect(k).Contains(p) Then Return Part.Solo
+            If Rectangle.Inflate(VolumeRect(k), Dip(6), Dip(2)).Contains(p) Then Return Part.Volume
+            If Rectangle.Inflate(PanRect(k), Dip(4), Dip(2)).Contains(p) Then Return Part.Pan
+            Return If(p.X >= HeadWidth(), Part.Wave, Part.None)
+        Next
+        Return Part.None
+    End Function
+
+    Public Function HintAt(p As Point) As String
+        Dim k As Integer
+        Select Case Find(p, k)
+            Case Part.Mute : Return Lang.T("Σίγαση", "Mute") & $" ({k + 1})"
+            Case Part.Solo : Return Lang.T("Μόνο αυτό", "Solo") & $" (Shift+{k + 1})"
+            Case Part.Volume : Return Lang.T("Ένταση: ", "Volume: ") & CInt(_engine.State.Volume(k) * 100) & "%"
+            Case Part.Pan
+                Dim v = CInt(_engine.State.Pan(k) * 100)
+                Return Lang.T("Αριστερά / δεξιά: ", "Left / right: ") & If(v = 0, Lang.T("κέντρο", "centre"), If(v < 0, Lang.T("Α ", "L ") & -v, Lang.T("Δ ", "R ") & v))
+            Case Else : Return ""
+        End Select
+    End Function
+
+    Private Sub Follow(p As Point)
+        Dim st = _engine.State
+        Select Case _dragPart
+            Case Part.Volume
+                Dim r = VolumeRect(_dragLane)
+                Dim v = Math.Clamp((p.X - r.X) / CSng(r.Width) * 1.5F, 0F, 1.5F)
+                If Math.Abs(v - 1) < 0.035F Then v = 1
+                Dim was = st.Volume(_dragLane) > 0
+                st.Volume(_dragLane) = v
+                If was <> (v > 0) Then Redraw() Else Invalidate()
+            Case Part.Pan
+                Dim r = PanRect(_dragLane)
+                Dim v = Math.Clamp((p.X - r.X - r.Width / 2.0F) / (r.Width / 2.0F - Dip(5)), -1.0F, 1.0F)
+                If Math.Abs(v) < 0.12F Then v = 0
+                st.Pan(_dragLane) = v
+                Invalidate()
+            Case Part.Wave
+                RaiseEvent SeekTo(Me, SecondsAt(p.X))
+            Case Part.Ruler
+                Dim t = SecondsAt(p.X)
+                If Math.Abs(XOf(t) - XOf(_dragStart)) > Dip(5) Then
+                    Dim a = Snap(Math.Min(t, _dragStart)), b = Snap(Math.Max(t, _dragStart))
+                    If b - a >= 0.25 Then
+                        _engine.LoopOn = False
+                        _engine.LoopStart = CLng(a * Pcm.Rate)
+                        _engine.LoopEnd = CLng(b * Pcm.Rate)
+                        Invalidate()
+                    End If
+                End If
+        End Select
+    End Sub
+
+    ''' <summary>The nearest beat, if there is one close by.</summary>
+    Private Function Snap(t As Double) As Double
+        Dim near = _song.Analysis.Beats.OrderBy(Function(b) Math.Abs(b - t)).FirstOrDefault(-1)
+        Return If(near >= 0 AndAlso Math.Abs(XOf(near) - XOf(t)) < Dip(14), near, t)
+    End Function
+
+    Protected Overrides Sub OnMouseDown(e As MouseEventArgs)
+        MyBase.OnMouseDown(e)
+        If e.Button <> MouseButtons.Left OrElse _song Is Nothing Then Return
+        Dim k As Integer
+        Dim hit = Find(e.Location, k)
+        Dim st = _engine.State
+        Select Case hit
+            Case Part.Mute
+                st.Mute(k) = Not st.Mute(k)
+                Changed_()
+            Case Part.Solo
+                st.Solo(k) = Not st.Solo(k)
+                Changed_()
+            Case Part.Volume, Part.Pan
+                If e.Clicks = 2 Then
+                    If hit = Part.Volume Then st.Volume(k) = 1 Else st.Pan(k) = 0
+                    Changed_()
+                    Return
+                End If
+                _dragPart = hit : _dragLane = k
+                Follow(e.Location)
+            Case Part.Wave, Part.Ruler
+                _dragPart = hit
+                _dragStart = SecondsAt(e.X)
+                If hit = Part.Wave Then Follow(e.Location)
+        End Select
+    End Sub
+
+    Private Sub Changed_()
+        Redraw()
+        RaiseEvent MixChanged(Me, EventArgs.Empty)
+    End Sub
+
+    Protected Overrides Sub OnMouseMove(e As MouseEventArgs)
+        MyBase.OnMouseMove(e)
+        If _song Is Nothing Then Return
+        If _dragPart <> Part.None Then
+            Follow(e.Location)
+            Return
+        End If
+        Dim k As Integer
+        Dim h = Find(e.Location, k)
+        If h <> _hotPart OrElse k <> _hotLane Then
+            _hotPart = h : _hotLane = k
+            Cursor = If(h = Part.None, Cursors.Default, If(h = Part.Wave OrElse h = Part.Ruler, Cursors.IBeam, Cursors.Hand))
+            Invalidate()
+        End If
+    End Sub
+
+    Protected Overrides Sub OnMouseUp(e As MouseEventArgs)
+        MyBase.OnMouseUp(e)
+        Dim was = _dragPart
+        _dragPart = Part.None
+        If was = Part.Volume OrElse was = Part.Pan Then Changed_()
+        If was = Part.Ruler Then
+            If Math.Abs(XOf(SecondsAt(e.X)) - XOf(_dragStart)) <= Dip(5) Then
+                RaiseEvent SeekTo(Me, _dragStart)
+            Else
+                _engine.LoopOn = _engine.LoopEnd > _engine.LoopStart
+                RaiseEvent LoopDrawn(Me, EventArgs.Empty)
+            End If
+        End If
+    End Sub
+
+    Protected Overrides Sub OnMouseLeave(e As EventArgs)
+        MyBase.OnMouseLeave(e)
+        _hotPart = Part.None : _hotLane = -1
+        Invalidate()
+    End Sub
+
+    Protected Overrides Sub OnMouseWheel(e As MouseEventArgs)
+        MyBase.OnMouseWheel(e)
+        If _song Is Nothing OrElse e.X < HeadWidth() Then Return
+        Dim span = _to - _from
+        If (ModifierKeys And Keys.Shift) <> 0 Then
+            SetRange(_from - Math.Sign(e.Delta) * span * 0.15, span)
+        Else
+            Dim t = SecondsAt(e.X)
+            Dim n = Math.Clamp(span * If(e.Delta > 0, 0.8, 1.25), Math.Min(4, _song.Seconds), _song.Seconds)
+            SetRange(t - (t - _from) * n / span, n)
+        End If
+    End Sub
+
+    Protected Overrides Sub Dispose(disposing As Boolean)
+        If disposing Then _cache?.Dispose()
+        MyBase.Dispose(disposing)
+    End Sub
+End Class

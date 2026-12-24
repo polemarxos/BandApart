@@ -1,0 +1,147 @@
+Imports System.Drawing
+Imports System.IO
+Imports System.Threading
+Imports System.Threading.Tasks
+Imports System.Windows.Forms
+
+''' <summary>
+''' BandApart.exe --selftest [folder for results] [song] [options]: downloads the tools, separates the song like a user
+''' would, exports it, and takes pictures of every window. Used by the automatic build.
+''' Options: gpu:N (DirectML adapter), model:ID, nolyrics, nosplit.
+''' </summary>
+Public Module Tester
+    Private _out As String
+    Private _failed As Integer
+
+    Private Sub Say(ok As Boolean, text As String)
+        If Not ok Then _failed += 1
+        File.AppendAllText(Path.Combine(_out, "selftest.txt"), If(ok, "ok    ", "FAIL  ") & text & Environment.NewLine)
+    End Sub
+
+    Public Function Run(outDir As String, song As String, opts As String()) As Integer
+        _out = Path.GetFullPath(outDir)
+        Directory.CreateDirectory(_out)
+        Dim spec = ModelSpec.ById(If(opts.FirstOrDefault(Function(o) o.StartsWith("model:")), "model:demucs").Substring(6))
+        Dim gpuIndex = Integer.Parse(If(opts.FirstOrDefault(Function(o) o.StartsWith("gpu:")), "gpu:-1").Substring(4))
+        Dim done As Song = Nothing
+        Try
+            Say(True, "graphics cards: " & String.Join(", ", Gpu.List().Select(Function(g) $"{g.Index} {g.Name} {g.VramGb:0.0} GB")))
+            If Not opts.Contains("nosplit") Then
+                Task.Run(Async Function()
+                             Await Downloader.EnsureAsync({"ffmpeg", "onnxruntime", "directml", spec.AssetId}, Nothing, CancellationToken.None)
+                             Say(Asset.Missing({"ffmpeg", "onnxruntime", "directml", spec.AssetId}).Count = 0, "tools downloaded")
+                             Dim t = Stopwatch.StartNew()
+                             done = Await Job.SeparateAsync(song, spec, gpuIndex, Nothing, CancellationToken.None)
+                             Say(done.StemFiles().All(Function(f) New FileInfo(f).Length = CLng(Math.Round(done.Seconds * Pcm.Rate)) * 4), $"separated {done.Seconds:0.0} s in {t.Elapsed.TotalSeconds:0.0} s with {spec.Id} on {gpuIndex}; {done.Analysis.Bpm} BPM, {done.Analysis.Key}, {done.Analysis.Chords.Count} chords")
+                             For Each f In {"mp3", "flac", "wav"}
+                                 Dim target = Path.Combine(_out, "karaoke." & f)
+                                 Dim m As New MixState
+                                 m.Mute(0) = True
+                                 Await Exporter.WriteAsync(done, m, 1, 0, f, target, "test", Nothing, CancellationToken.None)
+                                 Say(New FileInfo(target).Length > 100000, "export " & f)
+                             Next
+                             If Not opts.Contains("nolyrics") Then
+                                 Await Downloader.EnsureAsync(Lyrics.Needs(False), Nothing, CancellationToken.None)
+                                 done.Lyrics = Await Lyrics.TranscribeAsync(done.StemFiles()(0), "auto", False, Nothing, CancellationToken.None)
+                                 done.Save()
+                                 Say(done.Lyrics.Count > 0, "lyrics: " & String.Join(" / ", done.Lyrics.Select(Function(l) l.Text())))
+                             End If
+                         End Function).GetAwaiter().GetResult()
+            End If
+        Catch ex As Exception
+            Say(False, ex.ToString())
+        End Try
+        For Each look In {(True, True), (False, False)}
+            Theme.Dark = look.Item1
+            Lang.Greek = look.Item2
+            Dim tag = If(look.Item1, "dark-el", "light-en")
+            Try
+                Windows(tag)
+            Catch ex As Exception
+                Say(False, "windows " & tag & ": " & ex.ToString())
+            End Try
+        Next
+        Return If(_failed = 0, 0, 2)
+    End Function
+
+    Private Sub Wait(ms As Integer)
+        Dim t = Stopwatch.StartNew()
+        While t.ElapsedMilliseconds < ms
+            Application.DoEvents()
+            Thread.Sleep(10)
+        End While
+    End Sub
+
+    Private Sub Shot(f As Form, name As String)
+        Wait(500)
+        Using b As New Bitmap(f.Width, f.Height)
+            f.DrawToBitmap(b, New Rectangle(Point.Empty, b.Size))
+            b.Save(Path.Combine(_out, name & ".png"))
+        End Using
+        CheckLayout(f, f, name)
+    End Sub
+
+    ''' <summary>Finds controls that stick out of their parent, overlap, or have text that does not fit.</summary>
+    Private Sub CheckLayout(root As Form, c As Control, name As String)
+        Dim shown = c.Controls.Cast(Of Control).Where(Function(k) k.Visible AndAlso k.Width > 0).ToList()
+        For Each k In shown
+            Dim id = $"{name}: {k.GetType().Name} '{k.Text}'"
+            If k.Left < -1 OrElse k.Top < -1 OrElse k.Right > c.ClientSize.Width + 1 OrElse k.Bottom > c.ClientSize.Height + 1 Then Say(False, id & $" sticks out {k.Bounds} of {c.ClientSize}")
+            If TypeOf k Is Btn AndAlso k.Text <> "" AndAlso Not TypeOf k Is Choice Then
+                Dim b = DirectCast(k, Btn)
+                If TextWidth(b.Text, b.Font) + If(b.IconName Is Nothing, 0, Dip(b.IconSize + 8)) > b.Width - Dip(8) Then Say(False, id & " text is cut")
+            End If
+            If TypeOf k Is Label AndAlso k.Text <> "" AndAlso Not DirectCast(k, Label).AutoEllipsis Then
+                Dim need = TextRenderer.MeasureText(k.Text, k.Font, New Size(k.Width, 9999), TextFormatFlags.WordBreak)
+                If need.Height > k.Height + Dip(4) Then Say(False, id & $" needs {need.Height} px, has {k.Height}")
+            End If
+            CheckLayout(root, k, name)
+        Next
+        For i = 0 To shown.Count - 1
+            For j = i + 1 To shown.Count - 1
+                If shown(i).Bounds.IntersectsWith(shown(j).Bounds) Then Say(False, $"{name}: {shown(i).GetType().Name} '{shown(i).Text}' overlaps {shown(j).GetType().Name} '{shown(j).Text}'")
+            Next
+        Next
+    End Sub
+
+    Private Sub Windows(tag As String)
+        Dim settings As New AppSettings With {.WindowW = Dip(1280), .WindowH = Dip(800)}
+        Using f As New MainForm(settings)
+            f.Show()
+            f.TestCard("Αγαπημένο τραγούδι", Lang.T("Διαχωρισμός · απομένουν 0:42", "Separating · 0:42 left"), 0.46)
+            Shot(f, tag & "-0-empty")
+            Dim songs = SongLibrary.LoadAll()
+            If songs.Count = 0 Then Say(False, "no song in the library") : Return
+            f.TestSelect(0, 9, False)
+            Wait(1500)
+            f.TestEngine.LoopStart = 4 * 44100L : f.TestEngine.LoopEnd = 12 * 44100L : f.TestEngine.LoopOn = True
+            Shot(f, tag & "-1-mixer")
+            f.TestEngine.LoopOn = False
+            f.TestSelect(0, 6, True)
+            Wait(1200)
+            Shot(f, tag & "-2-lyrics")
+            f.TestSelect(0, 9, False)
+            f.Size = f.MinimumSize
+            Shot(f, tag & "-3-small")
+            ' playing, if there is a sound device
+            If NAudio.Wave.WaveInterop.waveOutGetNumDevs() > 0 Then
+                f.TestPlay()
+                Dim p0 = f.TestPosition
+                Wait(3000)
+                Dim p1 = f.TestPosition
+                Say(p1 - p0 > 2.2 AndAlso p1 - p0 < 3.6, $"played {p1 - p0:0.00} s in 3 s")
+                f.TestPlay()
+            Else
+                Say(True, "no sound device here, playing was not tested")
+            End If
+            Dim song = songs(0)
+            For Each d In {(DirectCast(New SettingsDialog(settings, songs), Form), "4-settings"), (New ExportDialog(song, song.Mix, 0.8, 2, settings), "5-export"),
+                           (New LyricsEditor(Lyrics.ToLrc(song.Lyrics, "", "")), "6-edit"), (New RenameDialog(song), "7-rename")}
+                Using d.Item1
+                    d.Item1.Show(f)
+                    Shot(d.Item1, tag & "-" & d.Item2)
+                End Using
+            Next
+        End Using
+    End Sub
+End Module

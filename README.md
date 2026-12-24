@@ -1,3 +1,55 @@
+<p align="center"><img src="docs/icon.png" width="128" alt="BandApart icon"></p>
+
 # BandApart
 
-Splits any song into vocals, drums, bass, guitar and piano. Work in progress on the `dev` branch.
+**Splits any song into vocals, drums, bass, guitar, piano and the rest.** For Windows 10/11 (64-bit). Greek and English.
+
+Everything runs on your own computer: no account, no uploads, no subscription. BandApart downloads what it needs once and then works without internet.
+
+## What it does
+
+- **Separate** – drop MP3, FLAC, WAV, M4A, OGG or video files (or a whole folder) on the window.
+- **Mix** – volume, mute, solo and left/right for every instrument, with waveforms.
+- **Practise** – loop a part, slow it down without changing the pitch, change the key, play with a metronome, or let the loop get faster by itself.
+- **See the music** – tempo, key and chords along the song. Chords follow when you change the pitch.
+- **Karaoke** – one click removes the vocals. Lyrics are written from the vocals with their times; you can correct them and save them as LRC.
+- **Export** – separate instruments, karaoke or your own mix, as MP3, FLAC or WAV.
+
+| Key | |
+|---|---|
+| Space | play / pause |
+| ← → | 5 seconds back / forward |
+| L | loop |
+| K | karaoke |
+| 1–6 / Shift+1–6 | mute / solo an instrument |
+| Mouse wheel on the waveforms | zoom (with Shift: move) |
+
+## Models
+
+| Model | Size | Graphics memory (estimate) | |
+|---|---|---|---|
+| BS-RoFormer SW | 676 MB | 8 GB | best quality |
+| BS-RoFormer SW Lite | 336 MB | 4 GB | same network in shorter pieces |
+| Demucs 6s | 272 MB | 2 GB, or no graphics card | fast; piano is its weak point |
+
+BandApart picks one by your graphics card; you can choose another in the settings. It uses DirectML, so NVIDIA, AMD and Intel cards work.
+
+No separation is perfect: two similar instruments, or two voices, usually stay together.
+
+## Portable
+
+Everything is in the folder of `BandApart.exe`: `tools` (models and engines), `library` (your songs) and `settings.json`. Move the folder and it all moves with it.
+
+## Licences
+
+BandApart is MIT. It downloads these from their own pages and checks each file's SHA-256:
+
+- [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT) and [DirectML](https://www.nuget.org/packages/Microsoft.AI.DirectML) (Microsoft licence)
+- [FFmpeg](https://ffmpeg.org) (GPL build from [imageio-ffmpeg](https://pypi.org/project/imageio-ffmpeg/)), run as a separate program
+- [Demucs](https://github.com/facebookresearch/demucs) (MIT)
+- [Whisper](https://github.com/openai/whisper) (MIT) through [Whisper.net](https://github.com/sandrohanea/whisper.net) (MIT)
+- BS-RoFormer SW: the architecture is open, but **the trained weights were published without a stated licence**. They are not part of BandApart. Use them privately, or choose Demucs in the settings.
+
+It also contains [NAudio](https://github.com/naudio/NAudio) (MIT).
+
+Separate only music you have the right to use.

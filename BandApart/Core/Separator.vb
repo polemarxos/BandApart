@@ -1,0 +1,351 @@
+Imports System.IO
+Imports System.Threading
+Imports System.Threading.Tasks
+Imports Microsoft.ML.OnnxRuntime
+Imports Microsoft.ML.OnnxRuntime.Tensors
+
+''' <summary>
+''' Splits a song. The song is cut into overlapping pieces, each piece goes through the network, and the results are
+''' cross-faded together while they are written to disk, so memory use does not depend on the song's length.
+''' </summary>
+Public NotInheritable Class Separator
+    Implements IDisposable
+
+    Private Const N As Integer = 2048
+    Private Const Hop As Integer = 512
+    Private Const Bins As Integer = N \ 2 + 1
+
+    Public ReadOnly Spec As ModelSpec
+    Public ReadOnly OnGpu As Boolean
+    Private ReadOnly _session As InferenceSession
+    Private ReadOnly _fft As New Fft(N)
+    Private ReadOnly _hann As Single() = Fft.Hann(N)
+    Private ReadOnly _frames As Integer
+    Private ReadOnly _winSum As Single()
+
+    ''' <param name="gpuIndex">DXGI adapter number, or -1 for the CPU.</param>
+    Public Sub New(spec As ModelSpec, modelPath As String, gpuIndex As Integer)
+        Me.Spec = spec
+        OnGpu = gpuIndex >= 0
+        Using so As New SessionOptions
+            ' the arena keeps its largest size for good; without it the big model needs several GB less
+            so.EnableCpuMemArena = False
+            so.EnableMemoryPattern = False
+            so.ExecutionMode = ExecutionMode.ORT_SEQUENTIAL
+            so.LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR
+            If OnGpu Then
+                Try
+                    so.AppendExecutionProvider_DML(gpuIndex)
+                    _session = New InferenceSession(modelPath, so)
+                Catch ex As Exception When TypeOf ex IsNot FileNotFoundException
+                    Throw New GpuFailedException(ex.Message, ex)
+                End Try
+            Else
+                ' leave one core free so that the computer stays responsive
+                so.IntraOpNumThreads = Math.Max(1, If(Environment.ProcessorCount > 4, Environment.ProcessorCount - 1, Environment.ProcessorCount))
+                _session = New InferenceSession(modelPath, so)
+            End If
+        End Using
+        If spec.Spectral Then
+            _frames = spec.Chunk \ Hop + 1
+            _winSum = New Single(spec.Chunk + N - 1) {}
+            For f = 0 To _frames - 1
+                For i = 0 To N - 1
+                    _winSum(f * Hop + i) += _hann(i) * _hann(i)
+                Next
+            Next
+        End If
+    End Sub
+
+    ''' <summary>Cross-fade weights of one piece.</summary>
+    Public Shared Function MakeWindow(chunk As Integer, fade As Integer) As Single()
+        Dim w(chunk - 1) As Single
+        For i = 0 To chunk - 1
+            Dim d = Math.Min(i, chunk - 1 - i) + 1
+            w(i) = If(d >= fade, 1.0F, CSng(d / fade))
+        Next
+        Return w
+    End Function
+
+    ''' <summary>Writes the six stems to the given files (index = StemKind).</summary>
+    Public Sub Run(songFile As String, outFiles As String(), progress As Action(Of Integer, Integer), ct As CancellationToken)
+        Using src As New FloatReader(songFile)
+            Dim total = src.Frames
+            Dim mean As Single = 0, std As Single = 1
+            If Not Spec.Spectral Then MeasureLevel(src, mean, std)
+
+            Dim chunk = Spec.Chunk, hopLen = Spec.HopLength
+            Dim win = MakeWindow(chunk, Spec.Fade)
+            Dim acc(Stems.Count * 2 - 1)() As Single
+            For i = 0 To acc.Length - 1 : acc(i) = New Single(chunk - 1) {} : Next
+            Dim weight(chunk - 1) As Single
+            Dim left(chunk - 1) As Single, right(chunk - 1) As Single
+            Dim writers(Stems.Count - 1) As PcmWriter
+            Try
+                For i = 0 To Stems.Count - 1 : writers(i) = New PcmWriter(outFiles(i)) : Next
+                Dim count = Spec.ChunkCount(total)
+                progress?.Invoke(0, count)
+                For c = 0 To count - 1
+                    ct.ThrowIfCancellationRequested()
+                    Dim start = -CLng(Spec.LeadIn) + CLng(c) * hopLen
+                    src.Read(start, left, right, chunk)
+                    Dim silent = IsSilent(left) AndAlso IsSilent(right)
+                    Dim out As Single()() = Nothing
+                    If Not silent Then
+                        out = If(Spec.Spectral, RunSpectral(left, right, ct), RunWave(left, right, mean, std, ct))
+                        If OnGpu AndAlso HasBadNumbers(out) Then Throw New GpuFailedException("The graphics card returned invalid numbers.", Nothing)
+                    End If
+                    Dim outCopy = out
+                    If Not silent Then
+                        Parallel.For(0, acc.Length, Sub(k)
+                                                        Dim a = acc(k), o = outCopy(k)
+                                                        For i = 0 To chunk - 1
+                                                            a(i) += o(i) * win(i)
+                                                        Next
+                                                    End Sub)
+                    End If
+                    For i = 0 To chunk - 1 : weight(i) += win(i) : Next
+
+                    ' the first part gets no more contributions: write it and move everything forward
+                    Dim last = (c = count - 1)
+                    Dim ready = If(last, chunk, hopLen)
+                    Dim from = CInt(Math.Clamp(-start, 0L, CLng(ready)))
+                    Dim upTo = CInt(Math.Clamp(total - start, 0L, CLng(ready)))
+                    Parallel.For(0, Stems.Count, Sub(k)
+                                                     Dim l = acc(k * 2), r = acc(k * 2 + 1)
+                                                     For i = from To upTo - 1
+                                                         Dim g = 1.0F / weight(i)
+                                                         l(i) *= g
+                                                         r(i) *= g
+                                                     Next
+                                                     writers(k).Write(l, r, from, upTo - from)
+                                                     Array.Copy(l, ready, l, 0, chunk - ready)
+                                                     Array.Copy(r, ready, r, 0, chunk - ready)
+                                                     Array.Clear(l, chunk - ready, ready)
+                                                     Array.Clear(r, chunk - ready, ready)
+                                                 End Sub)
+                    Array.Copy(weight, ready, weight, 0, chunk - ready)
+                    Array.Clear(weight, chunk - ready, ready)
+                    progress?.Invoke(c + 1, count)
+                Next
+            Finally
+                For Each w In writers : w?.Dispose() : Next
+            End Try
+        End Using
+    End Sub
+
+    Private Shared Function IsSilent(x() As Single) As Boolean
+        For i = 0 To x.Length - 1
+            If Math.Abs(x(i)) > 0.00001F Then Return False
+        Next
+        Return True
+    End Function
+
+    Private Shared Function HasBadNumbers(x As Single()()) As Boolean
+        For Each a In x
+            For i = 0 To a.Length - 1 Step 37
+                If Not Single.IsFinite(a(i)) Then Return True
+            Next
+        Next
+        Return False
+    End Function
+
+    Private Shared Sub MeasureLevel(src As FloatReader, ByRef mean As Single, ByRef std As Single)
+        Const block As Integer = 65536
+        Dim l(block - 1) As Single, r(block - 1) As Single
+        Dim sum As Double = 0, sq As Double = 0
+        Dim p As Long = 0
+        While p < src.Frames
+            Dim cnt = CInt(Math.Min(block, src.Frames - p))
+            src.Read(p, l, r, cnt)
+            For i = 0 To cnt - 1
+                Dim m = (CDbl(l(i)) + r(i)) * 0.5
+                sum += m
+                sq += m * m
+            Next
+            p += cnt
+        End While
+        Dim avg = sum / src.Frames
+        mean = CSng(avg)
+        std = CSng(Math.Sqrt(Math.Max(0, sq / src.Frames - avg * avg)))
+        If std < 0.00001F Then std = 1
+    End Sub
+
+    ''' <summary>Runs the network. Cancelling stops it in the middle of a piece.</summary>
+    Private Function Infer(inputs As List(Of NamedOnnxValue), ct As CancellationToken) As IDisposableReadOnlyCollection(Of DisposableNamedOnnxValue)
+        Using ro As New RunOptions
+            Using ct.Register(Sub() ro.Terminate = True)
+                Try
+                    Return _session.Run(inputs, _session.OutputNames, ro)
+                Catch ex As OnnxRuntimeException
+                    ct.ThrowIfCancellationRequested()
+                    If OnGpu Then Throw New GpuFailedException(ex.Message, ex)
+                    Throw
+                End Try
+            End Using
+        End Using
+    End Function
+
+    ' ---------- Demucs: sound in, sound out ----------
+
+    Private Function RunWave(left() As Single, right() As Single, mean As Single, std As Single, ct As CancellationToken) As Single()()
+        Dim chunk = Spec.Chunk
+        Dim x(chunk * 2 - 1) As Single
+        For i = 0 To chunk - 1
+            x(i) = (left(i) - mean) / std
+            x(chunk + i) = (right(i) - mean) / std
+        Next
+        Dim res(Stems.Count * 2 - 1)() As Single
+        Using o = Infer(New List(Of NamedOnnxValue) From {NamedOnnxValue.CreateFromTensor("mix", New DenseTensor(Of Single)(x, {1, 2, chunk}))}, ct)
+            Dim y = DirectCast(o.First().Value, DenseTensor(Of Single)).Buffer
+            For s = 0 To Stems.Count - 1
+                For ch = 0 To 1
+                    Dim a = y.Slice((s * 2 + ch) * chunk, chunk).ToArray()
+                    For i = 0 To chunk - 1
+                        a(i) = a(i) * std
+                    Next
+                    res(Spec.Order(s) * 2 + ch) = a
+                Next
+            Next
+        End Using
+        Return res
+    End Function
+
+    ' ---------- BS-RoFormer: spectrum in, spectrum (or masks) out ----------
+
+    Private Function RunSpectral(left() As Single, right() As Single, ct As CancellationToken) As Single()()
+        Dim t = _frames
+        ' spectra of both channels: [bin * frames + frame]
+        Dim lr(Bins * t - 1) As Single, li(Bins * t - 1) As Single, rr(Bins * t - 1) As Single, ri(Bins * t - 1) As Single
+        Stft(left, right, lr, li, rr, ri)
+        Dim res(Stems.Count * 2 - 1)() As Single
+
+        If Spec.Id = "sw13" Then
+            ' one matrix with four rows per frequency; the network returns complex masks
+            Dim x(Bins * 4 * t - 1) As Single
+            For b = 0 To Bins - 1
+                Array.Copy(lr, b * t, x, (b * 4) * t, t)
+                Array.Copy(li, b * t, x, (b * 4 + 1) * t, t)
+                Array.Copy(rr, b * t, x, (b * 4 + 2) * t, t)
+                Array.Copy(ri, b * t, x, (b * 4 + 3) * t, t)
+            Next
+            Using o = Infer(New List(Of NamedOnnxValue) From {NamedOnnxValue.CreateFromTensor("stft_chunk", New DenseTensor(Of Single)(x, {Bins * 4, t}))}, ct)
+                Dim mem = DirectCast(o.First().Value, DenseTensor(Of Single)).Buffer
+                For s = 0 To Stems.Count - 1
+                    Dim stem = s
+                    Dim ol(Bins * t - 1) As Single, oli(Bins * t - 1) As Single, orr(Bins * t - 1) As Single, ori(Bins * t - 1) As Single
+                    Parallel.For(1, Bins, Sub(b)
+                                              Dim m = mem.Span
+                                              Dim r0 = ((b * 4) * Stems.Count + stem) * t
+                                              Dim r1 = ((b * 4 + 1) * Stems.Count + stem) * t
+                                              Dim r2 = ((b * 4 + 2) * Stems.Count + stem) * t
+                                              Dim r3 = ((b * 4 + 3) * Stems.Count + stem) * t
+                                              For f = 0 To t - 1
+                                                  Dim k = b * t + f
+                                                  Dim mr = m(r0 + f), mi = m(r1 + f)
+                                                  ol(k) = lr(k) * mr - li(k) * mi
+                                                  oli(k) = lr(k) * mi + li(k) * mr
+                                                  mr = m(r2 + f) : mi = m(r3 + f)
+                                                  orr(k) = rr(k) * mr - ri(k) * mi
+                                                  ori(k) = rr(k) * mi + ri(k) * mr
+                                              Next
+                                          End Sub)
+                    Istft(ol, oli, orr, ori, res(Spec.Order(s) * 2), res(Spec.Order(s) * 2 + 1))
+                Next
+            End Using
+        Else
+            Dim xr(Bins * t * 2 - 1) As Single, xi(Bins * t * 2 - 1) As Single
+            Array.Copy(lr, 0, xr, 0, Bins * t) : Array.Copy(rr, 0, xr, Bins * t, Bins * t)
+            Array.Copy(li, 0, xi, 0, Bins * t) : Array.Copy(ri, 0, xi, Bins * t, Bins * t)
+            Dim dims = {1, 2, Bins, t}
+            Using o = Infer(New List(Of NamedOnnxValue) From {
+                                NamedOnnxValue.CreateFromTensor("spec_real", New DenseTensor(Of Single)(xr, dims)),
+                                NamedOnnxValue.CreateFromTensor("spec_imag", New DenseTensor(Of Single)(xi, dims))}, ct)
+                Dim yr = DirectCast(o.First(Function(v) v.Name = "out_spec_real").Value, DenseTensor(Of Single)).Buffer
+                Dim yi = DirectCast(o.First(Function(v) v.Name = "out_spec_imag").Value, DenseTensor(Of Single)).Buffer
+                Dim size = Bins * t
+                For s = 0 To Stems.Count - 1
+                    Dim a = yr.Slice(s * 2 * size, size).ToArray(), b = yi.Slice(s * 2 * size, size).ToArray()
+                    Dim c = yr.Slice((s * 2 + 1) * size, size).ToArray(), d = yi.Slice((s * 2 + 1) * size, size).ToArray()
+                    ' no constant offset in the result
+                    Array.Clear(a, 0, t) : Array.Clear(b, 0, t) : Array.Clear(c, 0, t) : Array.Clear(d, 0, t)
+                    Istft(a, b, c, d, res(Spec.Order(s) * 2), res(Spec.Order(s) * 2 + 1))
+                Next
+            End Using
+        End If
+        Return res
+    End Function
+
+    ''' <summary>Both channels go through one complex transform (left = real part, right = imaginary part).</summary>
+    Friend Sub Stft(left() As Single, right() As Single, lr() As Single, li() As Single, rr() As Single, ri() As Single)
+        Dim len = left.Length, t = _frames
+        Parallel.For(0, t, Sub(f)
+                               Dim re(N - 1) As Single, im(N - 1) As Single
+                               Dim start = f * Hop - N \ 2
+                               For i = 0 To N - 1
+                                   Dim p = start + i
+                                   If p < 0 Then p = -p
+                                   If p >= len Then p = 2 * len - 2 - p
+                                   re(i) = left(p) * _hann(i)
+                                   im(i) = right(p) * _hann(i)
+                               Next
+                               _fft.Forward(re, im)
+                               For b = 0 To Bins - 1
+                                   Dim m = (N - b) And (N - 1)
+                                   Dim k = b * t + f
+                                   lr(k) = (re(b) + re(m)) * 0.5F
+                                   li(k) = (im(b) - im(m)) * 0.5F
+                                   rr(k) = (im(b) + im(m)) * 0.5F
+                                   ri(k) = (re(m) - re(b)) * 0.5F
+                               Next
+                           End Sub)
+    End Sub
+
+    Friend Sub Istft(lr() As Single, li() As Single, rr() As Single, ri() As Single, ByRef left() As Single, ByRef right() As Single)
+        Dim t = _frames, len = Spec.Chunk
+        Dim ol(len + N - 1) As Single, orr(len + N - 1) As Single
+        ' frames that are N apart never overlap, so four passes can each run in parallel
+        Const lanes As Integer = N \ Hop
+        For lane = 0 To lanes - 1
+            Dim first = lane
+            Parallel.For(0, (t - lane + lanes - 1) \ lanes,
+                Sub(q)
+                    Dim f = first + q * lanes
+                    Dim re(N - 1) As Single, im(N - 1) As Single
+                    For b = 0 To Bins - 1
+                        Dim k = b * t + f
+                        re(b) = lr(k) - ri(k)
+                        im(b) = li(k) + rr(k)
+                        If b > 0 AndAlso b < Bins - 1 Then
+                            re(N - b) = lr(k) + ri(k)
+                            im(N - b) = rr(k) - li(k)
+                        End If
+                    Next
+                    ' the first and the middle bin of a real signal have no imaginary part
+                    re(0) = lr(f) : im(0) = rr(f)
+                    Dim ny = (Bins - 1) * t + f
+                    re(N \ 2) = lr(ny) : im(N \ 2) = rr(ny)
+                    _fft.Inverse(re, im)
+                    Dim start = f * Hop
+                    For i = 0 To N - 1
+                        ol(start + i) += re(i) * _hann(i)
+                        orr(start + i) += im(i) * _hann(i)
+                    Next
+                End Sub)
+        Next
+        Dim a(len - 1) As Single, c(len - 1) As Single
+        For i = 0 To len - 1
+            Dim w = _winSum(i + N \ 2)
+            If w > 0.00000001F Then
+                a(i) = ol(i + N \ 2) / w
+                c(i) = orr(i + N \ 2) / w
+            End If
+        Next
+        left = a
+        right = c
+    End Sub
+
+    Public Sub Dispose() Implements IDisposable.Dispose
+        _session?.Dispose()
+    End Sub
+End Class
