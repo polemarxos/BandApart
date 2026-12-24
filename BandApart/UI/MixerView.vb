@@ -317,6 +317,16 @@ Public Class MixerView
             End If
         End If
         ' selection
+        If _editing AndAlso Chosen IsNot Nothing AndAlso Chosen.Length = 0 Then
+            Dim xc = XOf(Chosen.From / Pcm.Rate)
+            If xc >= hw AndAlso xc <= wave.Right Then
+                Using b As New SolidBrush(Theme.Accent)
+                    For Each k In Chosen.Tracks
+                        If k < Tracks() Then g.FillRectangle(b, xc - Dip(1), Lane(k).Y + Dip(3), Dip(3), Lane(k).Height - Dip(6))
+                    Next
+                End Using
+            End If
+        End If
         If _editing AndAlso Chosen IsNot Nothing AndAlso Chosen.Length > 0 Then
             Dim x0 = Math.Max(hw, XOf(Chosen.From / Pcm.Rate)), x1 = Math.Min(wave.Right, XOf(Chosen.UpTo / Pcm.Rate))
             If x1 > x0 Then
@@ -453,7 +463,8 @@ Public Class MixerView
 
     Private Sub SelectTo(p As Point)
         Dim t = SecondsAt(p.X)
-        If Math.Abs(XOf(t) - XOf(_dragStart)) <= Dip(3) Then Return
+        ' a hand is never perfectly still during a click
+        If Not HasLength() AndAlso Math.Abs(XOf(t) - XOf(_dragStart)) <= Dip(6) Then Return
         Dim free = (ModifierKeys And Keys.Alt) <> 0
         Dim a = Math.Min(t, _dragStart), b = Math.Max(t, _dragStart)
         If Not free AndAlso _to - _from > 12 Then a = Snap(a) : b = Snap(b)
@@ -461,13 +472,36 @@ Public Class MixerView
         If _dragPart = Part.Ruler Then
             sel.Tracks = Enumerable.Range(0, Tracks()).ToList()
         Else
-            Dim k = Math.Clamp((p.Y - TopHeight()) \ LaneHeight(), 0, Tracks() - 1)
+            ' the next track joins only when the mouse is well inside it, not when it slips over the edge
+            Dim edge = CInt(LaneHeight() * 0.35)
+            Dim home = Lane(_dragLane0)
+            Dim y = If(p.Y > home.Bottom, Math.Max(home.Bottom - 1, p.Y - edge), If(p.Y < home.Y, Math.Min(home.Y, p.Y + edge), p.Y))
+            Dim k = Math.Clamp((y - TopHeight()) \ LaneHeight(), 0, Tracks() - 1)
             sel.Tracks = Enumerable.Range(Math.Min(k, _dragLane0), Math.Abs(k - _dragLane0) + 1).ToList()
         End If
         Chosen = sel
         Invalidate()
         RaiseEvent SelectionChanged(Me, EventArgs.Empty)
     End Sub
+
+    Private Function HasLength() As Boolean
+        Return Chosen IsNot Nothing AndAlso Chosen.Length > 0
+    End Function
+
+    ''' <summary>Moves the visible part so that the selection can be seen.</summary>
+    Public Sub ShowChosen()
+        If _song Is Nothing OrElse Chosen Is Nothing Then Return
+        Dim a = Chosen.From / Pcm.Rate, b = Chosen.UpTo / Pcm.Rate, span = _to - _from
+        If a < _from OrElse b > _to Then SetRange(a - Math.Max(0, (span - (b - a)) / 2), Math.Max(span, (b - a) * 1.2))
+    End Sub
+
+    ''' <summary>The middle of a track at a moment, in pixels. For the self-test.</summary>
+    Friend Function PointAt(track As Integer, seconds As Double) As Point
+        Dim l = Lane(track)
+        Return New Point(XOf(seconds), l.Y + l.Height \ 2)
+    End Function
+
+    Public Event MenuWanted As EventHandler(Of Point)
 
     Public Sub SetChosen(sel As Selection)
         Chosen = sel
@@ -483,9 +517,18 @@ Public Class MixerView
 
     Protected Overrides Sub OnMouseDown(e As MouseEventArgs)
         MyBase.OnMouseDown(e)
-        If e.Button <> MouseButtons.Left OrElse _song Is Nothing Then Return
+        If _song Is Nothing Then Return
         Dim k As Integer
         Dim hit = Find(e.Location, k)
+        If e.Button = MouseButtons.Right AndAlso _editing AndAlso (hit = Part.Wave OrElse hit = Part.Ruler) Then
+            ' a right-click inside the selection keeps it, elsewhere it first puts the cursor there
+            Dim t = CLng(SecondsAt(e.X) * Pcm.Rate)
+            Dim inside = HasLength() AndAlso t >= Chosen.From AndAlso t <= Chosen.UpTo AndAlso (k < 0 OrElse Chosen.Tracks.Contains(k))
+            If Not inside Then SetChosen(New Selection With {.From = t, .UpTo = t, .Tracks = If(hit = Part.Ruler, Enumerable.Range(0, Tracks()).ToList(), New List(Of Integer) From {k})})
+            RaiseEvent MenuWanted(Me, e.Location)
+            Return
+        End If
+        If e.Button <> MouseButtons.Left Then Return
         Dim st = _engine.State
         Select Case hit
             Case Part.Mute

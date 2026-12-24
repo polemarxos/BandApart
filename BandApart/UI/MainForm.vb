@@ -256,7 +256,8 @@ Public Class MainForm
         AddHandler _redoBtn.Click, Sub() RedoEdit()
         AddHandler _cutBtn.Click, Sub() CutPart()
         AddHandler _copyBtn.Click, Sub() CopyPart()
-        AddHandler _pasteBtn.Click, Sub() PasteMenu()
+        AddHandler _pasteBtn.Click, Sub() PastePart(False)
+        AddHandler _mixer.MenuWanted, Sub(s, p) EditMenu(p)
         AddHandler _deleteBtn.Click, Sub() DeletePart()
         AddHandler _silenceBtn.Click, Sub() RunEffect("silence")
         AddHandler _fxBtn.Click, Sub() EffectsMenu()
@@ -308,7 +309,7 @@ Public Class MainForm
                          (_ramp, Lang.T("Εξάσκηση: παίζει ένα κομμάτι ξανά και ξανά, αρχίζει αργά (70%) και γίνεται λίγο πιο γρήγορο κάθε φορά." & vbCrLf & "Ξαναπάτησέ το και όλα γυρίζουν όπως ήταν.", "Practice: plays a part again and again, starts slowly (70%) and gets a little faster each time." & vbCrLf & "Click again and everything goes back to how it was.")),
                          (_click, Lang.T("Μετρονόμος στον ρυθμό του τραγουδιού", "Metronome on the beat of the song")), (_karaoke, Lang.T("Χωρίς φωνή (K)", "Without vocals (K)")),
                          (_undoBtn, Lang.T("Αναίρεση (Ctrl+Z)", "Undo (Ctrl+Z)")), (_redoBtn, Lang.T("Επανάληψη (Ctrl+Y)", "Redo (Ctrl+Y)")),
-                         (_cutBtn, Lang.T("Αποκοπή (Ctrl+X)", "Cut (Ctrl+X)")), (_copyBtn, Lang.T("Αντιγραφή (Ctrl+C)", "Copy (Ctrl+C)")), (_pasteBtn, Lang.T("Επικόλληση (Ctrl+V)", "Paste (Ctrl+V)")),
+                         (_cutBtn, Lang.T("Αποκοπή (Ctrl+X)", "Cut (Ctrl+X)")), (_copyBtn, Lang.T("Αντιγραφή (Ctrl+C)", "Copy (Ctrl+C)")), (_pasteBtn, Lang.T("Επικόλληση εκεί που έκανες κλικ (Ctrl+V)" & vbCrLf & "Από πάνω, χωρίς να μετακινηθεί τίποτα: Ctrl+Shift+V", "Paste where you clicked (Ctrl+V)" & vbCrLf & "Paste over, nothing moves: Ctrl+Shift+V")),
                          (_deleteBtn, Lang.T("Διαγραφή (Delete): ό,τι ακολουθεί έρχεται μπροστά", "Delete (Del): what follows moves forward")), (_silenceBtn, Lang.T("Σίγαση του κομματιού: τίποτα δεν μετακινείται", "Silence the part: nothing moves")),
                          (_recBtn, Lang.T("Γράφει από το μικρόφωνο σε δικό του κανάλι, ενώ παίζει το τραγούδι (R)", "Records the microphone to its own track while the song plays (R)")),
                          (_settings, Lang.T("Ρυθμίσεις", "Settings")), (_speed, Lang.T("Διπλό κλικ: κανονική ταχύτητα", "Double-click: normal speed")), (_pitch, Lang.T("Ημιτόνια. Διπλό κλικ: αρχικός τόνος", "Semitones. Double-click: original pitch"))}
@@ -571,7 +572,9 @@ Public Class MainForm
         If Not HasPart() OrElse _editing OrElse _editor Is Nothing Then Return False
         Try
             _editor.Copy(_mixer.Chosen, CancellationToken.None)
+            _copied = _mixer.Chosen
             UpdateEditBar()
+            _editState.Text = Lang.T("Αντιγράφηκαν ", "Copied ") & Seconds(_copied.Length) & " · " & String.Join(", ", _copied.Tracks.Select(Function(k) Stems.Name(k))) & Lang.T(". Κάνε κλικ εκεί που τα θέλεις και Ctrl+V.", ". Click where you want it, then Ctrl+V.")
             Return True
         Catch ex As Exception
             Log.Write("Copy", ex)
@@ -581,7 +584,10 @@ Public Class MainForm
     End Function
 
     Private Sub CutPart()
-        If CopyPart() Then DeletePart()
+        If CopyPart() Then
+            _copied = Nothing          ' the original is gone, so nothing is "the same part" any more
+            DeletePart()
+        End If
     End Sub
 
     Private Async Sub DeletePart()
@@ -590,27 +596,71 @@ Public Class MainForm
         Await EditAsync(name, Sub(ct) _editor.Delete(c, name, ct), New Selection With {.From = c.From, .UpTo = c.From, .Tracks = c.Tracks})
     End Sub
 
-    Private Sub PasteMenu()
-        Dim m As New ContextMenuStrip
-        m.Items.Add(Lang.T("Επικόλληση (Ctrl+V): ό,τι ακολουθεί πάει πιο πίσω", "Paste (Ctrl+V): what follows moves back"), Nothing, Sub() PastePart(True))
-        m.Items.Add(Lang.T("Επικόλληση από πάνω: τίποτα δεν μετακινείται", "Paste over: nothing moves"), Nothing, Sub() PastePart(False))
-        ShowMenu(m, _pasteBtn)
-    End Sub
-
     Private Shared Sub ShowMenu(m As ContextMenuStrip, under As Control)
         Theme.StyleMenu(m)
         AddHandler m.Closed, Sub() under.BeginInvoke(Sub() m.Dispose())
         m.Show(under, 0, under.Height + 2)
     End Sub
 
-    Private Async Sub PastePart(insert As Boolean)
-        If _song Is Nothing OrElse SongEditor.ClipTracks().Count = 0 Then Return
+    Private _copied As Selection            ' what the clipboard was taken from
+
+    ''' <summary>
+    ''' Pastes at the cursor. A selected part is replaced, except when it is the one that was just copied: then the copy
+    ''' goes right after it, because replacing something with itself would look as if nothing happened.
+    ''' </summary>
+    Private Async Function PasteAsync(over As Boolean) As Task
+        If _song Is Nothing OrElse _editing OrElse _recorder IsNot Nothing Then Return
+        Dim frames = SongEditor.ClipLength()
+        If frames = 0 Then
+            _editState.Text = Lang.T("Αντίγραψε πρώτα ένα κομμάτι: σύρε πάνω του και πάτησε Ctrl+C", "Copy a part first: drag over it and press Ctrl+C")
+            Return
+        End If
         Dim c = _mixer.Chosen
-        Dim at = If(c Is Nothing, CLng(Position() * Pcm.Rate), c.From)
-        Dim track = If(c Is Nothing OrElse c.Tracks.Count = 0 OrElse c.Tracks.Count = _engine.Tracks, SongEditor.ClipTracks()(0), c.Tracks(0))
-        If track >= _engine.Tracks Then track = 0
+        Dim at = If(c Is Nothing, CLng(Position() * Pcm.Rate), c.From), upTo = at
+        Dim first = If(c Is Nothing OrElse c.Tracks.Count = 0 OrElse c.Tracks.Count = _engine.Tracks, -1, c.Tracks(0))
+        If HasPart() Then
+            Dim same = _copied IsNot Nothing AndAlso _copied.From = c.From AndAlso _copied.UpTo = c.UpTo AndAlso _copied.Tracks.SequenceEqual(c.Tracks)
+            If same Then at = c.UpTo : upTo = at Else upTo = c.UpTo
+        End If
+        If over Then upTo = at + frames
         Dim name = Lang.T("Επικόλληση", "Paste")
-        Await EditAsync(name, Sub(ct) _editor.Paste(at, track, insert, name, ct), Nothing)
+        Dim went As List(Of Integer) = Nothing
+        Await EditAsync(name, Sub(ct) went = _editor.Paste(at, upTo, first, name, ct), c)
+        If went Is Nothing OrElse _song Is Nothing Then Return
+        ' show what came in and where
+        _mixer.SetChosen(New Selection With {.From = at, .UpTo = at + frames, .Tracks = went})
+        _mixer.ShowChosen()
+        SeekTo(at / Pcm.Rate)
+        _editState.Text = Lang.T("Μπήκαν ", "Pasted ") & Seconds(frames) & Lang.T(" στο ", " at ") & Fmt.Time(at / Pcm.Rate) & " · " & String.Join(", ", went.Select(Function(k) Stems.Name(k)))
+    End Function
+
+    Private Async Sub PastePart(over As Boolean)
+        Await PasteAsync(over)
+    End Sub
+
+    Private Shared Function Seconds(frames As Long) As String
+        Return (frames / Pcm.Rate).ToString("0.0") & Lang.T(" δ.", " s")
+    End Function
+
+    ''' <summary>Right-click on the waveforms in the Edit tab.</summary>
+    Private Sub EditMenu(at As Point)
+        If _editing OrElse _recorder IsNot Nothing Then Return
+        Dim m As New ContextMenuStrip
+        Dim add = Sub(text As String, key As String, enabled As Boolean, work As Action)
+                      Dim i As New ToolStripMenuItem(text, Nothing, Sub() work()) With {.ShortcutKeyDisplayString = key, .Enabled = enabled}
+                      m.Items.Add(i)
+                  End Sub
+        Dim part = HasPart(), clip = SongEditor.ClipLength() > 0
+        add(Lang.T("Αποκοπή", "Cut"), "Ctrl+X", part, Sub() CutPart())
+        add(Lang.T("Αντιγραφή", "Copy"), "Ctrl+C", part, Sub() CopyPart())
+        add(Lang.T("Επικόλληση εδώ", "Paste here"), "Ctrl+V", clip, Sub() PastePart(False))
+        add(Lang.T("Επικόλληση από πάνω (τίποτα δεν μετακινείται)", "Paste over (nothing moves)"), "Ctrl+Shift+V", clip, Sub() PastePart(True))
+        m.Items.Add(New ToolStripSeparator)
+        add(Lang.T("Διαγραφή", "Delete"), "Del", part, Sub() DeletePart())
+        add(Lang.T("Σίγαση", "Silence"), "", part, Sub() RunEffect("silence"))
+        Theme.StyleMenu(m)
+        AddHandler m.Closed, Sub() BeginInvoke(Sub() m.Dispose())
+        m.Show(_mixer, at)
     End Sub
 
     Private Sub EffectsMenu()
@@ -1422,7 +1472,8 @@ Public Class MainForm
             Case Keys.Control Or Keys.Y : If _tabEdit.Checked Then RedoEdit() : Return True
             Case Keys.Control Or Keys.X : If _tabEdit.Checked Then CutPart() : Return True
             Case Keys.Control Or Keys.C : If _tabEdit.Checked Then CopyPart() : Return True
-            Case Keys.Control Or Keys.V : If _tabEdit.Checked Then PastePart(True) : Return True
+            Case Keys.Control Or Keys.V : If _tabEdit.Checked Then PastePart(False) : Return True
+            Case Keys.Control Or Keys.Shift Or Keys.V : If _tabEdit.Checked Then PastePart(True) : Return True
             Case Keys.Control Or Keys.A
                 If _tabEdit.Checked AndAlso _engine IsNot Nothing Then _mixer.SetChosen(New Selection With {.From = 0, .UpTo = _engine.Frames, .Tracks = Enumerable.Range(0, _engine.Tracks).ToList()}) : Return True
             Case Keys.R
@@ -1507,6 +1558,71 @@ Public Class MainForm
         End Get
     End Property
 
+    Private Declare Auto Function SendMessage Lib "user32" (hWnd As IntPtr, msg As Integer, w As IntPtr, l As IntPtr) As IntPtr
+
+    Private Sub TestMouse(message As Integer, p As Point, down As Boolean)
+        SendMessage(_mixer.Handle, message, New IntPtr(If(down, 1, 0)), New IntPtr((p.Y << 16) Or (p.X And &HFFFF)))
+    End Sub
+
+    Private Async Function TestKey(keys As Keys) As Task
+        Dim m As New Message
+        ProcessCmdKey(m, keys)
+        Await Task.Delay(50)
+        While _editing : Await Task.Delay(50) : End While
+        Await Task.Delay(150)
+    End Function
+
+    ''' <summary>Copy and paste with mouse messages and shortcut keys, as a user does it. Says what went wrong, or Nothing.</summary>
+    Friend Async Function TestPaste() As Task(Of String)
+        Const drums As Integer = 1, piano As Integer = 4
+        Dim files = String.Join("|", _song.Files), length = _song.Seconds
+        Dim a = _mixer.PointAt(drums, 2), b = _mixer.PointAt(drums, 4)
+        TestMouse(&H201, a, True)
+        ' the hand slips a little below the track on the way
+        TestMouse(&H200, New Point((a.X + b.X) \ 2, a.Y + 6), True)
+        TestMouse(&H200, New Point(b.X, _mixer.PointAt(drums + 1, 4).Y - (_mixer.PointAt(2, 0).Y - _mixer.PointAt(1, 0).Y) \ 2 + 4), True)
+        TestMouse(&H202, b, False)
+        If Not HasPart() OrElse _mixer.Chosen.Tracks.Count <> 1 Then Return "the selection took " & If(_mixer.Chosen Is Nothing, 0, _mixer.Chosen.Tracks.Count) & " tracks"
+        Dim sel = _mixer.Chosen
+        Await TestKey(Keys.Control Or Keys.C)
+        If Not _pasteBtn.Enabled Then Return "the paste button is off after copying"
+        Dim l() As Single = Nothing, r() As Single = Nothing, l2() As Single = Nothing, r2() As Single = Nothing
+        SongEditor.ReadPart(_song.TrackFile(drums), sel.From, CInt(sel.Length), l, r)
+
+        ' click on the piano, with a small wobble, and paste
+        Dim p = _mixer.PointAt(piano, 10)
+        TestMouse(&H201, p, True)
+        TestMouse(&H200, New Point(p.X + 3, p.Y + 2), True)
+        TestMouse(&H202, New Point(p.X + 3, p.Y + 2), False)
+        Dim at = _mixer.Chosen.From
+        If HasPart() OrElse _mixer.Chosen.Tracks(0) <> piano Then Return "the click did not put the cursor on the piano"
+        Await TestKey(Keys.Control Or Keys.V)
+        SongEditor.ReadPart(_song.TrackFile(piano), at, CInt(sel.Length), l2, r2)
+        For i = 500 To l.Length - 500 Step 97
+            If Math.Abs(l(i) - l2(i)) > 0.001 Then Return "the piano track does not have the copied sound"
+        Next
+        If _mixer.Chosen.From <> at OrElse _mixer.Chosen.Length <> sel.Length OrElse _mixer.Chosen.Tracks(0) <> piano Then Return "the pasted part is not selected"
+        TestShot?.Invoke()
+
+        ' paste again right after copying: the copy goes behind the original
+        _mixer.SetChosen(sel)
+        Dim frames = _engine.Frames
+        Await TestKey(Keys.Control Or Keys.C)
+        Await TestKey(Keys.Control Or Keys.V)
+        SongEditor.ReadPart(_song.TrackFile(drums), sel.UpTo, CInt(sel.Length), l2, r2)
+        For i = 500 To l.Length - 500 Step 97
+            If Math.Abs(l(i) - l2(i)) > 0.001 Then Return "the copy is not behind the original"
+        Next
+        ' a different selection is replaced
+        Dim before = New FileInfo(_song.TrackFile(piano)).Length
+        _mixer.SetChosen(New Selection With {.From = 44100 * 20, .UpTo = 44100 * 21, .Tracks = New List(Of Integer) From {piano}})
+        Await TestKey(Keys.Control Or Keys.V)
+        If New FileInfo(_song.TrackFile(piano)).Length - before <> (sel.Length - 44100) * 4 Then Return "the selection was not replaced"
+        For i = 1 To 3 : Await TestKey(Keys.Control Or Keys.Z) : Next
+        If String.Join("|", _song.Files) <> files Then Return "undo did not bring everything back"
+        Return Nothing
+    End Function
+
     ''' <summary>Edits like a user would and says what went wrong, or Nothing.</summary>
     Friend Async Function TestEdit() As Task(Of String)
         Dim before = _song.Seconds, files = String.Join(",", _song.Files)
@@ -1515,7 +1631,7 @@ Public Class MainForm
         Await EditAsync(Lang.T("Διαγραφή", "Delete"), Sub(ct) _editor.Delete(_mixer.Chosen, "d", ct), Nothing)
         If Math.Abs(_song.Seconds - (before - 2)) > 0.02 Then Return "delete: " & _song.Seconds
         If Math.Abs(_engine.Frames / 44100 - _song.Seconds) > 0.02 Then Return "the player still has the old song"
-        Await EditAsync("p", Sub(ct) _editor.Paste(2 * 44100L, 0, True, "p", ct), Nothing)
+        Await EditAsync("p", Sub(ct) _editor.Paste(2 * 44100L, 2 * 44100L, -1, "p", ct), Nothing)
         If Math.Abs(_song.Seconds - before) > 0.02 Then Return "paste: " & _song.Seconds
         For Each fx In Effect.All()
             Dim one = fx

@@ -245,42 +245,53 @@ Public NotInheritable Class SongEditor
             End Sub)
     End Sub
 
-    ''' <summary>
-    ''' Puts the clipboard at "at". One copied track goes to the given track, several go back to their own tracks.
-    ''' insert = make room for it, otherwise it replaces what is there and nothing moves.
-    ''' </summary>
-    Public Sub Paste(at As Long, track As Integer, insert As Boolean, name As String, ct As CancellationToken)
+    ''' <summary>Length of what was copied, in frames.</summary>
+    Public Shared Function ClipLength() As Long
         Dim clips = ClipTracks()
-        If clips.Count = 0 Then Return
-        Dim frames = New FileInfo(Path.Combine(ClipFolder, Stems.Ids(clips(0)) & ".clip")).Length \ 4
-        If frames = 0 Then Return
+        Return If(clips.Count = 0, 0, New FileInfo(Path.Combine(ClipFolder, Stems.Ids(clips(0)) & ".clip")).Length \ 4)
+    End Function
+
+    ''' <summary>
+    ''' The tracks a paste goes to, one for each copied track. It starts at the clicked track; first = -1, all tracks, or
+    ''' too little room below: every copied track goes back to its own.
+    ''' </summary>
+    Public Shared Function PasteTargets(clips As List(Of Integer), first As Integer, tracks As Integer) As List(Of Integer)
+        If first < 0 OrElse clips.Count >= Stems.Count OrElse first + clips.Count > tracks Then Return clips.ToList()
+        Return Enumerable.Range(first, clips.Count).ToList()
+    End Function
+
+    ''' <summary>
+    ''' Puts the clipboard at "at". The part up to "upTo" is replaced: upTo = at makes room for it, and what follows moves
+    ''' back; upTo = at + ClipLength() moves nothing. Returns the tracks it went to.
+    ''' </summary>
+    Public Function Paste(at As Long, upTo As Long, first As Integer, name As String, ct As CancellationToken) As List(Of Integer)
+        Dim clips = ClipTracks()
+        Dim frames = ClipLength()
+        If frames = 0 Then Throw New InvalidOperationException(Lang.T("Δεν έχει αντιγραφεί τίποτα.", "Nothing has been copied."))
+        Dim targets = PasteTargets(clips, first, Song.Files.Count)
         Commit(name,
             Sub()
-                Dim targets As New Dictionary(Of Integer, String)
-                If clips.Count = 1 Then
-                    targets(track) = Path.Combine(ClipFolder, Stems.Ids(clips(0)) & ".clip")
-                Else
-                    For Each k In clips
-                        If k >= Song.Files.Count Then AddRecordingTrack()
-                        targets(k) = Path.Combine(ClipFolder, Stems.Ids(k) & ".clip")
-                    Next
-                End If
-                For Each pair In targets
-                    Dim total = Length(pair.Key)
-                    Dim file = NewFile(pair.Key)
-                    Using src = OpenRead(Song.TrackFile(pair.Key)), clip = OpenRead(pair.Value), dst As New FileStream(file, FileMode.CreateNew)
+                For i = 0 To clips.Count - 1
+                    Dim k = targets(i)
+                    If k >= Song.Files.Count Then AddRecordingTrack()
+                    Dim total = Length(k)
+                    Dim target = NewFile(k)
+                    Using src = OpenRead(Song.TrackFile(k)), clip = OpenRead(Path.Combine(ClipFolder, Stems.Ids(clips(i)) & ".clip")), dst As New FileStream(target, FileMode.CreateNew)
                         CopyFrames(src, dst, 0, at, ct)
                         CopyFrames(clip, dst, 0, frames, ct)
-                        Dim rest = If(insert, at, at + frames)
-                        If rest < total Then CopyFrames(src, dst, rest, total - rest, ct)
+                        If upTo < total Then CopyFrames(src, dst, upTo, total - upTo, ct)
                     End Using
-                    Song.Files(pair.Key) = Path.GetFileName(file)
-                    Smooth(pair.Key, at)
-                    Smooth(pair.Key, at + frames)
+                    Song.Files(k) = Path.GetFileName(target)
+                    Smooth(k, at)
+                    Smooth(k, at + frames)
                 Next
-                If insert AndAlso CoversAll(targets.Keys) Then TimeMap.Insert(Song, at / Pcm.Rate, frames / CDbl(Pcm.Rate))
+                If CoversAll(targets) AndAlso upTo <> at + frames Then
+                    If upTo > at Then TimeMap.Remove(Song, at / Pcm.Rate, upTo / Pcm.Rate)
+                    TimeMap.Insert(Song, at / Pcm.Rate, frames / CDbl(Pcm.Rate))
+                End If
             End Sub)
-    End Sub
+        Return targets
+    End Function
 
     ''' <summary>Dips the sound for 5 ms around a joint, so that it does not click.</summary>
     Private Sub Smooth(track As Integer, at As Long)

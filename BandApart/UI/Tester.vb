@@ -166,6 +166,13 @@ Public Module Tester
                 Say(clean.IsCompletedSuccessfully AndAlso clean.Result, $"clean vocals from the menu, {watch.Elapsed.TotalSeconds:0} s")
             End If
             Say(f.TestPractice(), "practice on and off leaves no trace")
+            f.TestSelect(0, 1, 1)
+            f.TestShot = Sub() Shot(f, tag & "-13-paste")
+            Dim paste = f.TestPaste()
+            Dim pasteClock = Stopwatch.StartNew()
+            While Not paste.IsCompleted AndAlso pasteClock.Elapsed.TotalSeconds < 120 : Wait(50) : End While
+            Dim wrong = If(paste.IsCompletedSuccessfully, paste.Result, If(paste.IsFaulted, paste.Exception.ToString(), "it did not finish"))
+            Say(wrong Is Nothing, "copy and paste with mouse and keys: " & If(wrong, "works"))
             Dim edit = f.TestEdit()
             Dim clock = Stopwatch.StartNew()
             While Not edit.IsCompleted AndAlso clock.Elapsed.TotalSeconds < 120 : Wait(50) : End While

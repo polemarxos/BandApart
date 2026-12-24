@@ -475,21 +475,21 @@ Public Class EditorTests
     <Fact> Public Sub Paste_InsertAndOver()
         Dim s = MakeSong(6), e As New SongEditor(s)
         e.Copy(Sel(4, 5, 0), None)
-        e.Paste(1L * R, 3, True, "p", None)
+        e.Paste(1L * R, 1L * R, 3, "p", None)
         Assert.Equal(Value(0, 4), At(s, 3, 1.5), 3)
         Assert.Equal(Value(3, 1), At(s, 3, 2.5), 3)
         Assert.Equal(7, s.Seconds, 2)
         Assert.Equal(6, s.Analysis.Beats.Count)
         e.Undo()
-        e.Paste(1L * R, 3, False, "p", None)
+        e.Paste(1L * R, 2L * R, 3, "p", None)
         Assert.Equal(Value(0, 4), At(s, 3, 1.5), 3)
         Assert.Equal(Value(3, 2), At(s, 3, 2.5), 3)
         Assert.Equal(6, s.Seconds, 2)
         e.Copy(Sel(0, 2, 0, 1, 2, 3, 4, 5), None)
-        e.Paste(6L * R, 0, True, "p", None)          ' at the very end
+        e.Paste(6L * R, 6L * R, -1, "p", None)          ' at the very end
         Assert.Equal(8, s.Seconds, 2)
         Assert.Equal(Value(5, 1), At(s, 5, 7.5), 3)
-        e.Paste(3L * R, 0, True, "p", None)
+        e.Paste(3L * R, 3L * R, 0, "p", None)
         Assert.Equal(10, s.Seconds, 2)
         Assert.Contains(5.0, s.Analysis.Beats)
         Assert.Equal(5.1, s.Lyrics(3).Start, 3)
@@ -515,6 +515,26 @@ Public Class EditorTests
         e.Undo()
         Assert.Equal(old, s.Files)
         Assert.Equal(Value(0, 1), At(s, 0, 1.5), 3)
+    End Sub
+
+    <Fact> Public Sub Paste_SeveralTracksAndReplace()
+        Assert.Equal({3, 4}, SongEditor.PasteTargets(New List(Of Integer) From {0, 1}, 3, 6))
+        Assert.Equal({0, 1}, SongEditor.PasteTargets(New List(Of Integer) From {0, 1}, 5, 6))
+        Assert.Equal({0, 1}, SongEditor.PasteTargets(New List(Of Integer) From {0, 1}, -1, 6))
+        Dim s = MakeSong(8), e As New SongEditor(s)
+        e.Copy(Sel(6, 7, 0, 1), None)
+        Assert.Equal({3, 4}, e.Paste(2L * R, 5L * R, 3, "p", None))      ' one second instead of three
+        Assert.Equal(Value(0, 6), At(s, 3, 2.5), 3)
+        Assert.Equal(Value(1, 6), At(s, 4, 2.5), 3)
+        Assert.Equal(Value(3, 5), At(s, 3, 3.5), 3)
+        Assert.Equal(Value(0, 2), At(s, 0, 2.5), 3)
+        Assert.Equal(8, s.Seconds, 2)
+        e.Copy(Sel(6, 7, 0, 1, 2, 3, 4, 5), None)
+        e.Paste(1L * R, 3L * R, 2, "p", None)                            ' everything: two seconds become one
+        Assert.Equal(7, s.Seconds, 2)
+        Assert.Equal(Value(2, 6), At(s, 2, 1.5), 3)
+        Assert.Contains(2.0, s.Analysis.Beats)
+        Assert.DoesNotContain(7.0, s.Analysis.Beats)
     End Sub
 
     <Fact> Public Sub Recording_GoesToItsOwnTrack()
