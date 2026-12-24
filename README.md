@@ -18,7 +18,7 @@ Everything runs on your own computer: no account, no uploads, no subscription. B
 - **Practise** – loop a part, slow it down without changing the pitch, change the key, play with a metronome. **Practice** loops a part slowly and makes it a little faster each time; a second click puts everything back.
 - **Edit** – select a part of one instrument or of all, then cut, copy, paste, delete or silence it, with undo. Effects with preview: fades, volume, normalize, noise removal, equalizer, compressor, reverb, echo. The separated originals are always kept.
 - **Record** – sing or play along; the microphone goes to its own track, lined up with the song.
-- **See the music** – tempo, key and chords along the song. Chords follow when you change the pitch.
+- **See the music** – tempo, key and chords along the song. **Simple** shows major and minor; **Full** also 7, maj7, m7, sus, 6, add9, dim, aug, power chords and other bass notes (C/E). Click a chord to change it. Chords follow when you change the pitch.
 - **Karaoke** – one click removes the vocals. Lyrics are written from the vocals with their times; you can correct them and save them as LRC.
 - **Export** – separate instruments, karaoke or your own mix, as MP3, FLAC or WAV.
 

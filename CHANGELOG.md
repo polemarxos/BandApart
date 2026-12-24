@@ -9,4 +9,5 @@
 - Editing: cut, copy, paste, delete and silence with undo, for one instrument or all together; fades, volume, normalize, noise removal, equalizer, compressor, reverb and echo with preview.
 - Paste goes to the track and moment you click, and a right-click on the waveforms has cut, copy, paste and delete.
 - Record the microphone to its own track while the song plays.
-- Tempo, key and chords, karaoke lyrics, export to MP3, FLAC and WAV.
+- Chords: Simple shows major and minor, Full also 7, maj7, m7, sus2, sus4, 6, add9, dim, m7b5, aug, power chords and other bass notes (C/E). Click a chord to change it, here or everywhere, with undo. Names follow the key of the song.
+- Tempo, key, karaoke lyrics, export to MP3, FLAC and WAV.

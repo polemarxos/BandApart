@@ -195,14 +195,14 @@ Public Module Analyzer
             Sub(f)
                 Dim buf(size * 2 - 1) As Short
                 Dim re(size - 1) As Single, im(size - 1) As Single
+                ' without the voice: a melody goes through many notes that are not in the chord
                 ' harmony in the real part, bass in the imaginary part: two spectra from one transform
-                For Each s In {StemKind.Guitar, StemKind.Piano, StemKind.Other, StemKind.Vocals, StemKind.Bass}
+                For Each s In {StemKind.Guitar, StemKind.Piano, StemKind.Other, StemKind.Bass}
                     SyncLock r(s)
                         r(s).Read(CLng(f) * ChromaHop + ChromaHop \ 2 - size \ 2, buf, size)
                     End SyncLock
-                    Dim g = If(s = StemKind.Vocals, VoiceWeight, 1.0F) / 65536
                     For i = 0 To size - 1
-                        Dim v = (CSng(buf(i * 2)) + buf(i * 2 + 1)) * g * hann(i)
+                        Dim v = (CSng(buf(i * 2)) + buf(i * 2 + 1)) / 65536.0F * hann(i)
                         If s = StemKind.Bass Then im(i) += v Else re(i) += v
                     Next
                 Next
@@ -269,18 +269,17 @@ Public Module Analyzer
     ''' <summary>The kinds of chords, as steps above the root, and how sure the notes must be before one is chosen.</summary>
     Private ReadOnly Kinds As (Name As String, Tones As Integer(), Cost As Double)() = {
         ("", {0, 4, 7}, 0.0), ("m", {0, 3, 7}, 0.0),
-        ("7", {0, 4, 7, 10}, 0.032), ("maj7", {0, 4, 7, 11}, 0.032), ("m7", {0, 3, 7, 10}, 0.032),
-        ("sus2", {0, 2, 7}, 0.044), ("sus4", {0, 5, 7}, 0.044), ("6", {0, 4, 7, 9}, 0.035), ("add9", {0, 2, 4, 7}, 0.035),
-        ("dim", {0, 3, 6}, 0.051), ("m7b5", {0, 3, 6, 10}, 0.051), ("aug", {0, 4, 8}, 0.051), ("5", {0, 7}, 0.052)}
+        ("7", {0, 4, 7, 10}, 0.064), ("maj7", {0, 4, 7, 11}, 0.120), ("m7", {0, 3, 7, 10}, 0.064),
+        ("sus2", {0, 2, 7}, 0.089), ("sus4", {0, 5, 7}, 0.089), ("6", {0, 4, 7, 9}, 0.100), ("add9", {0, 2, 4, 7}, 0.100),
+        ("dim", {0, 3, 6}, 0.037), ("m7b5", {0, 3, 6, 10}, 0.037), ("aug", {0, 4, 8}, 0.037), ("5", {0, 7}, 0.023)}
 
     ' found by trying some thousands of combinations on songs with known chords
-    Private Const BassWeight As Double = 0.02, RootBonus As Double = 0.1, Change As Double = 0.135, Gam As Double = 0.9
-    Private Const KeyCost As Double = 0.022           ' for each note outside the key
-    Private Const SlashShare As Double = 0.42
+    Private Const BassWeight As Double = 0.051, RootBonus As Double = 0.14, Change As Double = 0.337, Gam As Double = 0.513
+    Private Const KeyCost As Double = 0.026           ' for each note outside the key
+    Private Const SlashShare As Double = 0.479
     Private Const LoHz As Double = 100, TopHz As Double = 1100
-    Private Const VoiceWeight As Single = 0.08F       ' a melody goes through many notes that are not in the chord
     ''' <summary>Overtones: steps above the note, and their share of its energy.</summary>
-    Private ReadOnly Overtones As (Offset As Integer, Share As Double)() = {(0, 1.0), (7, 0.238), (4, 0.027), (10, 0.022)}
+    Private ReadOnly Overtones As (Offset As Integer, Share As Double)() = {(0, 1.0), (7, 0.24), (4, 0.012), (10, 0.006)}
 
     ''' <summary>
     ''' How strongly each of the 12 notes is really played. A string or a voice also sounds its overtones: a C carries some G,

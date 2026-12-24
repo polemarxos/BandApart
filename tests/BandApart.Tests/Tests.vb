@@ -549,8 +549,10 @@ Public Class EditorTests
             {"Gsus4", {7, 0, 2, 7}}, {"Dsus2", {2, 4, 9, 2}}, {"Bdim", {11, 2, 5, 11}}, {"Bm7b5", {11, 2, 5, 9, 11}}, {"Caug", {0, 4, 8, 0}},
             {"G5", {7, 2, 7}}, {"C6", {0, 4, 7, 9, 0}}, {"Fadd9", {5, 7, 9, 0, 5}}, {"C/E", {0, 4, 7, 4}}, {"Am7/G", {9, 0, 4, 7, 7}}}
         For Each c In cases
-            Dim s = Heard({0, 4, 7, 0}, {5, 9, 0, 5}, {7, 11, 2, 7}, c.Value, c.Value)
-            Dim beats = Enumerable.Range(1, 9).Select(Function(i) i * 0.5).ToList()
+            ' from another chord of the key to the one that is tested
+            Dim before = If(c.Key.StartsWith("F"), {0, 4, 7, 0}, {5, 9, 0, 5})
+            Dim s = Heard({0, 4, 7, 0}, {7, 11, 2, 7}, before, c.Value, c.Value, c.Value)
+            Dim beats = Enumerable.Range(1, 11).Select(Function(i) i * 0.5).ToList()
             Assert.Equal(c.Key, Analyzer.FindChords(s.Item1, s.Item2, 0.1, beats).Last().Name)
         Next
     End Sub

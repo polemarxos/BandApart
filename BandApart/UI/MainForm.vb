@@ -436,6 +436,7 @@ Public Class MainForm
         If _song Is Nothing Then Return
         Theme.Text(e.Graphics, _timeText, Theme.F(13, True), New Rectangle(_timeX, Dip(20), Dip(90), Dip(24)), Theme.Ink, LeftText)
         Dim second = If(_chordNow <> "", _chordNow & "  ·  ", "") & Fmt.Time(_song.Seconds)
+        If TextWidth(second, Theme.F(9)) > Dip(90) Then second = _chordNow
         Theme.Text(e.Graphics, second, Theme.F(9), New Rectangle(_timeX, Dip(43), Dip(90), Dip(20)), Theme.Dim_, LeftText)
     End Sub
 
