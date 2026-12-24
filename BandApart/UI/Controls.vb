@@ -270,22 +270,23 @@ Public Class SongList
 
     Protected Overrides Sub OnDrawItem(e As DrawItemEventArgs)
         If e.Index < 0 OrElse e.Index >= Items.Count OrElse e.Bounds.Width <= 0 OrElse e.Bounds.Height <= 0 Then Return
-        ' draw to a picture first, a list box does not do that by itself
-        Using bmp As New Bitmap(e.Bounds.Width, e.Bounds.Height, Imaging.PixelFormat.Format32bppRgb)
-            Using g = Graphics.FromImage(bmp)
-                g.Clear(BackColor)
-                Dim song = DirectCast(Items(e.Index), Song)
-                Dim sel = e.Index = SelectedIndex
-                Dim r = New Rectangle(Dip(8), Dip(2), bmp.Width - Dip(16), bmp.Height - Dip(4))
-                If sel Then Theme.Fill(g, r, Dip(8), Theme.AccentSoft) Else If e.Index = _hot Then Theme.Fill(g, r, Dip(8), Theme.Raised)
-                Dim time = Fmt.Time(song.Seconds)
-                Dim tw = TextWidth(time, Theme.F(8.5F)) + Dip(4)
-                Theme.Text(g, song.Title, Theme.F(9.5F, True), New Rectangle(r.X + Dip(10), r.Y + Dip(5), r.Width - Dip(20), Dip(20)), Theme.Ink, LeftText)
-                Dim info = If(song.Artist <> "", song.Artist, song.Added.ToString("d MMM yyyy", Globalization.CultureInfo.GetCultureInfo(If(Lang.Greek, "el-GR", "en-GB"))))
-                Theme.Text(g, info, Theme.F(8.5F), New Rectangle(r.X + Dip(10), r.Y + Dip(26), r.Width - Dip(24) - tw, Dip(18)), Theme.Dim_, LeftText)
-                Theme.Text(g, time, Theme.F(8.5F), New Rectangle(r.Right - Dip(10) - tw, r.Y + Dip(26), tw, Dip(18)), Theme.Dim_, RightText)
+        ' draw to a buffer first, a list box does not do that by itself
+        Using buf = BufferedGraphicsManager.Current.Allocate(e.Graphics, e.Bounds)
+            Dim g = buf.Graphics
+            Using back As New SolidBrush(BackColor)
+                g.FillRectangle(back, e.Bounds)
             End Using
-            e.Graphics.DrawImageUnscaled(bmp, e.Bounds.Location)
+            Dim song = DirectCast(Items(e.Index), Song)
+            Dim sel = e.Index = SelectedIndex
+            Dim r = New Rectangle(e.Bounds.X + Dip(8), e.Bounds.Y + Dip(2), e.Bounds.Width - Dip(16), e.Bounds.Height - Dip(4))
+            If sel Then Theme.Fill(g, r, Dip(8), Theme.AccentSoft) Else If e.Index = _hot Then Theme.Fill(g, r, Dip(8), Theme.Raised)
+            Dim time = Fmt.Time(song.Seconds)
+            Dim tw = TextWidth(time, Theme.F(8.5F)) + Dip(4)
+            Theme.Text(g, song.Title, Theme.F(9.5F, True), New Rectangle(r.X + Dip(10), r.Y + Dip(5), r.Width - Dip(20), Dip(20)), Theme.Ink, LeftText)
+            Dim info = If(song.Artist <> "", song.Artist, song.Added.ToString("d MMM yyyy", Globalization.CultureInfo.GetCultureInfo(If(Lang.Greek, "el-GR", "en-GB"))))
+            Theme.Text(g, info, Theme.F(8.5F), New Rectangle(r.X + Dip(10), r.Y + Dip(26), r.Width - Dip(24) - tw, Dip(18)), Theme.Dim_, LeftText)
+            Theme.Text(g, time, Theme.F(8.5F), New Rectangle(r.Right - Dip(10) - tw, r.Y + Dip(26), tw, Dip(18)), Theme.Dim_, RightText)
+            buf.Render(e.Graphics)
         End Using
     End Sub
 

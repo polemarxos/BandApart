@@ -145,6 +145,28 @@ Public Class CoreTests
         End Using
     End Sub
 
+    <Theory, InlineData(1.0), InlineData(0.5), InlineData(1.5)>
+    Public Sub Player_PositionFollowsWhatIsHeard(speed As Double)
+        Using e As New MixEngine(MakeStems(44100 * 8, Function(s, i) 0.3F))
+            e.Position = 44100
+            e.Speed = speed
+            Dim f As New Player.Feed(e)
+            Dim b(9407) As Byte       ' 2352 frames, as the sound device asks for them
+            For i = 0 To 59
+                Assert.Equal(9408, f.Read(b, 0, 9408))
+                If i < 3 Then Continue For
+                ' three buffers wait in the device: what is heard is older than what was read
+                Dim heard = CLng(i - 2) * 2352
+                Assert.InRange(f.SongFrameAt(heard) - (44100 + heard * speed), -1800.0, 1800.0)
+            Next
+            ' six stems of 0.3 would be 1.8: the peak is rounded, never wrapped to the other side
+            Dim v = BitConverter.ToInt16(b, 0)
+            Assert.InRange(CInt(v), 32000, 32767)
+            While f.Read(b, 0, 9408) = 9408 : End While
+            Assert.True(f.Finished)
+        End Using
+    End Sub
+
     <Fact> Public Sub Pcm_KeepsPeaksAboveFullScale()
         Dim d = TempDir(), f = Path.Combine(d, "a.pcm")
         Using w As New PcmWriter(f) : w.Write({1.4F, -1.4F, Single.NaN}, {0.5F, 9, -9}, 0, 3) : End Using

@@ -79,7 +79,7 @@ Public Class MixerView
     End Enum
 
     Private _song As Song, _engine As MixEngine, _peaks As Peaks
-    Private _cache As Bitmap, _dirty As Boolean = True
+    Private _context As BufferedGraphicsContext, _cache As BufferedGraphics, _cacheSize As Size, _dirty As Boolean = True
     Private _from As Double, _to As Double = 1          ' visible part in seconds
     Private _hotPart As Part, _hotLane As Integer = -1
     Private _dragPart As Part, _dragLane As Integer, _dragStart As Double
@@ -199,16 +199,20 @@ Public Class MixerView
             g.Clear(Theme.Back)
             Return
         End If
-        If _cache Is Nothing OrElse _cache.Width <> Width OrElse _cache.Height <> Height Then
+        If _cache Is Nothing OrElse _cacheSize <> Size Then
             _cache?.Dispose()
-            _cache = New Bitmap(Width, Height, Imaging.PixelFormat.Format32bppRgb)
+            ' not a Bitmap: Windows draws text on those with dark edges
+            _context?.Dispose()
+            _context = New BufferedGraphicsContext With {.MaximumBuffer = New Size(Width + 1, Height + 1)}
+            _cache = _context.Allocate(g, New Rectangle(Point.Empty, Size))
+            _cacheSize = Size
             _dirty = True
         End If
         If _dirty Then
-            Using c = Graphics.FromImage(_cache) : DrawStatic(c) : End Using
+            DrawStatic(_cache.Graphics)
             _dirty = False
         End If
-        g.DrawImageUnscaled(_cache, 0, 0)
+        _cache.Render(g)
         DrawLive(g)
     End Sub
 
@@ -492,7 +496,10 @@ Public Class MixerView
     End Sub
 
     Protected Overrides Sub Dispose(disposing As Boolean)
-        If disposing Then _cache?.Dispose()
+        If disposing Then
+            _cache?.Dispose()
+            _context?.Dispose()
+        End If
         MyBase.Dispose(disposing)
     End Sub
 End Class

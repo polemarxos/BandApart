@@ -199,7 +199,7 @@ Public Class SettingsDialog
     Private ReadOnly _set As AppSettings
 
     Public Sub New(settings As AppSettings, songs As IEnumerable(Of Song))
-        MyBase.New(Lang.T("Ρυθμίσεις", "Settings"), 560, 516)
+        MyBase.New(Lang.T("Ρυθμίσεις", "Settings"), 560, 496)
         _set = settings
         Row(20, Lang.T("Μοντέλο διαχωρισμού", "Separation model"), _model)
         _model.Add("auto", Lang.T("Αυτόματα (προτείνεται)", "Automatic (recommended)"))
@@ -207,33 +207,33 @@ Public Class SettingsDialog
         _model.Add("sw4", Lang.T("BS-RoFormer SW Lite – λιγότερη μνήμη", "BS-RoFormer SW Lite – less memory"))
         _model.Add("demucs", Lang.T("Demucs 6s – γρήγορο, και χωρίς κάρτα", "Demucs 6s – fast, also without a graphics card"))
         _model.Value = settings.Model
-        _hint = AddLabel("", 200, 62, 336, 84, True, 9)
-        Row(152, Lang.T("Συσκευή", "Device"), _device)
+        _hint = AddLabel("", 200, 62, 336, 64, True, 9)
+        Row(132, Lang.T("Συσκευή", "Device"), _device)
         _device.Add("auto", Lang.T("Αυτόματα", "Automatic"))
         For Each g In Gpu.List()
             _device.Add("gpu:" & g.Name, $"{g.Name} ({g.VramGb:0.#} GB)")
         Next
         _device.Add("cpu", Lang.T("Επεξεργαστής (αργό)", "Processor (slow)"))
         _device.Value = settings.Device
-        Row(204, Lang.T("Γλώσσα", "Language"), _lang)
+        Row(184, Lang.T("Γλώσσα", "Language"), _lang)
         _lang.Add("el", "Ελληνικά") : _lang.Add("en", "English")
         _lang.Value = If(Lang.Greek, "el", "en")
-        Row(256, Lang.T("Εμφάνιση", "Appearance"), _theme)
+        Row(236, Lang.T("Εμφάνιση", "Appearance"), _theme)
         _theme.Add("dark", Lang.T("Σκούρα", "Dark")) : _theme.Add("light", Lang.T("Φωτεινή", "Light"))
         _theme.Value = If(settings.Dark, "dark", "light")
 
-        AddLabel(Lang.T("Χώρος στον δίσκο", "Disk space"), 24, 316, 170, 24, False, 9.5F, True)
+        AddLabel(Lang.T("Χώρος στον δίσκο", "Disk space"), 24, 296, 170, 24, False, 9.5F, True)
         Dim lib_ = songs.Sum(Function(x) SongLibrary.SizeOnDisk(x))
         Dim tools = Directory.GetFiles(Paths.Tools, "*", SearchOption.AllDirectories).Sum(Function(f) New FileInfo(f).Length)
         AddLabel(Lang.T($"Βιβλιοθήκη: {Fmt.Bytes(lib_)} σε " & If(songs.Count() = 1, "1 τραγούδι", songs.Count() & " τραγούδια"), $"Library: {Fmt.Bytes(lib_)} in " & If(songs.Count() = 1, "1 song", songs.Count() & " songs")) & vbCrLf &
-                 Lang.T($"Μοντέλα και εργαλεία: {Fmt.Bytes(tools)}", $"Models and tools: {Fmt.Bytes(tools)}"), 200, 316, 336, 40, True, 9)
-        Dim open As New Btn(Lang.T("Άνοιγμα φακέλου", "Open folder"), "folder") With {.Location = New Point(Dip(200), Dip(362))}
+                 Lang.T($"Μοντέλα και εργαλεία: {Fmt.Bytes(tools)}", $"Models and tools: {Fmt.Bytes(tools)}"), 200, 296, 336, 40, True, 9)
+        Dim open As New Btn(Lang.T("Άνοιγμα φακέλου", "Open folder"), "folder") With {.Location = New Point(Dip(200), Dip(342))}
         AddHandler open.Click, Sub() Shell_.OpenFolder(Paths.BaseDir)
         Body.Controls.Add(open)
-        Dim logBtn As New Btn(Lang.T("Αρχείο καταγραφής", "Log file"), "info") With {.Location = New Point(open.Right + Dip(10), Dip(362))}
+        Dim logBtn As New Btn(Lang.T("Αρχείο καταγραφής", "Log file"), "info") With {.Location = New Point(open.Right + Dip(8), Dip(342))}
         AddHandler logBtn.Click, Sub() If File.Exists(Log.FilePath) Then Shell_.Open(Log.FilePath)
         Body.Controls.Add(logBtn)
-        AddLabel("BandApart " & GetType(SettingsDialog).Assembly.GetName().Version.ToString(3) & Lang.T(" · όλα γίνονται στον υπολογιστή σου", " · everything runs on your computer"), 24, 418, 512, 22, True, 9)
+        AddLabel("BandApart " & GetType(SettingsDialog).Assembly.GetName().Version.ToString(3) & Lang.T(" · όλα γίνονται στον υπολογιστή σου", " · everything runs on your computer"), 24, 398, 512, 22, True, 9)
 
         AddHandler _model.Changed, Sub() ShowHint()
         AddHandler _device.Changed, Sub() ShowHint()

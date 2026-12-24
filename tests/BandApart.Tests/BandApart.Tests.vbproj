@@ -13,9 +13,11 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.*" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.24.4" />
     <PackageReference Include="Whisper.net" Version="1.9.6" />
+    <PackageReference Include="NAudio.WinMM" Version="2.2.1" />
     <PackageReference Include="Whisper.net.Runtime" Version="1.9.6" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\..\BandApart\Core\*.vb" LinkBase="Core" />
+    <Compile Include="..\..\BandApart\UI\Player.vb" LinkBase="UI" />
   </ItemGroup>
 </Project>

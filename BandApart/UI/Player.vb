@@ -4,7 +4,7 @@ Imports NAudio.Wave
 Public NotInheritable Class Player
     Implements IDisposable
 
-    Private Class Feed
+    Friend Class Feed
         Implements IWaveProvider
 
         Private ReadOnly _engine As MixEngine

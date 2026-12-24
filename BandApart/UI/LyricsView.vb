@@ -98,13 +98,10 @@ Public Class LyricsView
             Next
             If sung >= 1 Then
                 Dim clip = New Rectangle(x, r.Y, CInt(sung), r.Height)
-                Using part As New Bitmap(clip.Width, clip.Height, Imaging.PixelFormat.Format32bppRgb)
-                    Using pg = Graphics.FromImage(part)
-                        pg.Clear(Theme.Back)
-                        Theme.Text(pg, text, f, New Rectangle(0, 0, total + Dip(4), r.Height), Theme.StemColor(0), LeftText)
-                    End Using
-                    g.DrawImageUnscaled(part, clip.Location)
-                End Using
+                g.SetClip(clip)
+                g.Clear(Theme.Back)
+                Theme.Text(g, text, f, box, Theme.StemColor(0), LeftText Or TextFormatFlags.PreserveGraphicsClipping)
+                g.ResetClip()
             End If
         Next
     End Sub
