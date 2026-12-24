@@ -181,7 +181,7 @@ Public Class MainForm
         _dropBtn = New Btn(Lang.T("Αναίρεση", "Undo"), "undo")
         _result.Dock = DockStyle.Top
         _result.Height = Dip(64)
-        _result.BackColor = Theme.Back
+        _result.BackColor = Theme.Panel         ' the buttons take it for their corners
         _result.Visible = False
         For Each b In {_beforeBtn, _afterBtn, _keepBtn, _dropBtn}
             b.TabStop = False
@@ -651,6 +651,7 @@ Public Class MainForm
 
     Private Sub PaintResult(sender As Object, e As PaintEventArgs)
         Dim r = New Rectangle(Dip(16), 0, _result.Width - Dip(28), Dip(56))
+        e.Graphics.Clear(Theme.Back)
         Theme.Fill(e.Graphics, r, Dip(10), Theme.Panel)
         Theme.Border(e.Graphics, r, Dip(10), Theme.Accent)
         Dim w = _beforeBtn.Left - r.X - Dip(24)
@@ -1537,7 +1538,7 @@ Public Class MainForm
     Friend TestShot As Action
 
     Friend Async Function TestClean() As Task(Of Boolean)
-        Dim before = _editor.UndoName
+        Dim before = _editor.UndoName, files = String.Join("|", _song.Files)
         CleanVocals()
         While _job IsNot Nothing OrElse _editing : Await Task.Delay(100) : End While
         Await Task.Delay(1000)          ' the temporary file goes last
@@ -1554,7 +1555,7 @@ Public Class MainForm
         If Not shown Then Log.Write("Clean test: the comparison did not work")
         Dim ok = shown AndAlso before Is Nothing AndAlso _editor.UndoName IsNot Nothing AndAlso Not File.Exists(Path.Combine(_song.Folder, "second.tmp"))
         Await EditAsync("undo", Sub(ct) _editor.Undo(), Nothing)
-        Return ok AndAlso Not _editor.IsChanged
+        Return ok AndAlso String.Join("|", _song.Files) = files
     End Function
 
     ''' <summary>Practice on and off must leave no trace.</summary>
