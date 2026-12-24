@@ -304,6 +304,8 @@ Public Class CoreTests
         Assert.Equal("B", Analyzer.Transpose("C", -1))
         Assert.Equal("Ebm", Analyzer.Transpose("C#m", 14))
         Assert.Equal("", Analyzer.Transpose("", 3))
+        Assert.Equal("Bm7b5/D", Analyzer.Transpose("Am7b5/C", 2))
+        Assert.Equal("Am7/G", Analyzer.Transpose(Analyzer.Transpose("Am7/G", 5), -5))
     End Sub
 
     <Fact> Public Sub Update_VersionsAndSums()
@@ -522,6 +524,66 @@ Public Class EditorTests
         e.Undo()
         Assert.Equal(old, s.Files)
         Assert.Equal(Value(0, 1), At(s, 0, 1.5), 3)
+    End Sub
+
+    ''' <summary>One second for each chord; every note with its overtones, the last tone being the bass.</summary>
+    Private Shared Function Heard(ParamArray chords()() As Integer) As Tuple(Of Double()(), Double()())
+        Dim h As New List(Of Double()), l As New List(Of Double())
+        For Each c In chords
+            Dim a(11) As Double, b(11) As Double
+            For i = 0 To c.Length - 2
+                a(c(i)) += 1 : a((c(i) + 7) Mod 12) += 0.24 : a((c(i) + 4) Mod 12) += 0.03
+            Next
+            b(c.Last()) += 1 : b((c.Last() + 7) Mod 12) += 0.24
+            For f = 1 To 10
+                h.Add(a.Select(Function(x) Math.Sqrt(x)).ToArray())
+                l.Add(b.Select(Function(x) Math.Sqrt(x)).ToArray())
+            Next
+        Next
+        Return Tuple.Create(h.ToArray(), l.ToArray())
+    End Function
+
+    <Fact> Public Sub Chords_AllKinds()
+        Dim cases = New Dictionary(Of String, Integer()) From {
+            {"C", {0, 4, 7, 0}}, {"Am", {9, 0, 4, 9}}, {"G7", {7, 11, 2, 5, 7}}, {"Fmaj7", {5, 9, 0, 4, 5}}, {"Dm7", {2, 5, 9, 0, 2}},
+            {"Gsus4", {7, 0, 2, 7}}, {"Dsus2", {2, 4, 9, 2}}, {"Bdim", {11, 2, 5, 11}}, {"Bm7b5", {11, 2, 5, 9, 11}}, {"Caug", {0, 4, 8, 0}},
+            {"G5", {7, 2, 7}}, {"C6", {0, 4, 7, 9, 0}}, {"Fadd9", {5, 7, 9, 0, 5}}, {"C/E", {0, 4, 7, 4}}, {"Am7/G", {9, 0, 4, 7, 7}}}
+        For Each c In cases
+            Dim s = Heard({0, 4, 7, 0}, {5, 9, 0, 5}, {7, 11, 2, 7}, c.Value, c.Value)
+            Dim beats = Enumerable.Range(1, 9).Select(Function(i) i * 0.5).ToList()
+            Assert.Equal(c.Key, Analyzer.FindChords(s.Item1, s.Item2, 0.1, beats).Last().Name)
+        Next
+    End Sub
+
+    <Fact> Public Sub Chords_SimpleAndSpelling()
+        For Each c In {("Am7/G", "C", "Am"), ("G7", "C", "G"), ("Bm7b5", "C", "Bm"), ("Caug", "C", "C"), ("C/E", "C", "C"), ("A5", "C", "Am"), ("G5", "C", "G"), ("Dsus4", "C", "Dm"), ("Asus2", "A", "A")}
+            Assert.Equal(c.Item3, Analyzer.Simple(c.Item1, c.Item2))
+        Next
+        Assert.Equal("A#", Analyzer.Spell("Bb", "B"))
+        Assert.Equal("Bb7/D", Analyzer.Spell("Bb7/D", "F"))
+        Assert.Equal("G#m", Analyzer.Spell("Abm", "E"))
+        Assert.Equal("Db", Analyzer.Spell("C#", "Fm"))
+        Dim a As New SongAnalysis With {.Key = "C"}
+        a.Chords.Add(New ChordSpan With {.Start = 0, .Finish = 1, .Name = "C"})
+        a.Chords.Add(New ChordSpan With {.Start = 1, .Finish = 2, .Name = "Cmaj7"})
+        a.Chords.Add(New ChordSpan With {.Start = 2, .Finish = 3, .Name = "G7/B"})
+        Assert.Equal({"C", "G"}, Analyzer.Shown(a, 0, False).Select(Function(x) x.Name))
+        Assert.Equal(2.0, Analyzer.Shown(a, 0, False)(0).Finish)
+        Assert.Equal({"Eb", "Ebmaj7", "Bb7/D"}, Analyzer.Shown(a, 3, True).Select(Function(x) x.Name))
+        Assert.Equal(1.0, a.Chords(0).Finish)
+    End Sub
+
+    <Fact> Public Sub Chords_ChangeAndUndo()
+        Dim s = MakeSong(8), e As New SongEditor(s)
+        Dim show = Function() String.Join(" ", s.Analysis.Chords.Select(Function(c) $"{c.Start:0.#}-{c.Finish:0.#}{c.Name}"))
+        Dim before = show()
+        e.SetChords({(1.5, 3.0), (6.0, 7.0)}, "Am7", "x")
+        Assert.Equal("0-1C 1-1.5C 1.5-3Am7 3-4C 4-5C 5-6C 6-7Am7 7-8C", show().Replace(","c, "."c))
+        e.SetChords({(1.5, 3.0)}, "", "x")
+        Assert.DoesNotContain("1.5-3", show().Replace(","c, "."c))
+        e.Undo() : e.Undo()
+        Assert.Equal(before, show())
+        Assert.False(e.IsChanged)
     End Sub
 
     <Fact> Public Sub BigVocals_BandsCoverEveryFrequency()

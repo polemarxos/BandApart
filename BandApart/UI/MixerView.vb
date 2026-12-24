@@ -65,6 +65,8 @@ Public Class MixerView
         Pan
         Wave
         Ruler
+        Chord
+        ChordMode
     End Enum
 
     Private _song As Song, _engine As MixEngine, _peaks As Peaks
@@ -75,6 +77,40 @@ Public Class MixerView
     Private ReadOnly _level(Stems.Tracks - 1) As Single
     Private _pos As Double
     Public Property ChordShift As Integer
+    ''' <summary>All chord types, or only major and minor.</summary>
+    Public Property FullChords As Boolean
+    Private _chords As New List(Of ChordSpan)            ' as shown
+    ''' <summary>A chord was clicked. Its name is empty where there is none.</summary>
+    Public Event ChordWanted As EventHandler(Of ChordClick)
+    Public Event ChordModeChanged As EventHandler
+
+    Public Class ChordClick
+        Public Span As ChordSpan
+        Public At As Point
+        Public Seconds As Double
+    End Class
+
+    Public Function ShownChords() As List(Of ChordSpan)
+        Return _chords
+    End Function
+
+    Private Sub AskChord(p As Point)
+        Dim t = SecondsAt(p.X)
+        Dim hit = _chords.FirstOrDefault(Function(c) t >= c.Start AndAlso t < c.Finish)
+        If hit Is Nothing Then
+            Dim a = _chords.Where(Function(c) c.Finish <= t).Select(Function(c) c.Finish).DefaultIfEmpty(0).Max()
+            Dim b = _chords.Where(Function(c) c.Start > t).Select(Function(c) c.Start).DefaultIfEmpty(_song.Seconds).Min()
+            If b - a < 0.1 Then Return
+            hit = New ChordSpan With {.Start = a, .Finish = b, .Name = ""}
+        End If
+        RaiseEvent ChordWanted(Me, New ChordClick With {.Span = hit, .At = p, .Seconds = t})
+    End Sub
+
+    Private _onChord As Boolean                          ' the button went down on a chord
+
+    Private Function ModeRect() As Rectangle
+        Return New Rectangle(HeadWidth() - Dip(144), RulerHeight() + Dip(2), Dip(132), Dip(22))
+    End Function
     Private _editing As Boolean
     ''' <summary>The selected part while editing, or Nothing.</summary>
     Public Property Chosen As Selection
@@ -259,14 +295,26 @@ Public Class MixerView
         Theme.Text(g, If(_editing, Lang.T("Σύρε σε κανάλι ή στον χάρακα", "Drag on a track or the ruler"), Lang.T("Σύρε στον χάρακα για επανάληψη", "Drag the ruler to loop")), Theme.F(8), New Rectangle(Dip(16), 0, hw - Dip(24), RulerHeight()), Theme.Dim_, LeftText)
         ' chords
         Theme.Text(g, Lang.T("Συγχορδίες", "Chords"), Theme.F(9, True), New Rectangle(Dip(16), RulerHeight(), hw - Dip(24), Dip(26)), Theme.Dim_, LeftText)
+        Dim mode = ModeRect()
+        Theme.Fill(g, mode, Dip(6), Theme.Raised)
+        For i = 0 To 1
+            Dim half = New Rectangle(mode.X + i * mode.Width \ 2, mode.Y, mode.Width \ 2, mode.Height)
+            Dim active = (i = 1) = FullChords
+            If active Then Theme.Fill(g, half, Dip(6), Theme.Mix(Theme.Accent, Theme.Back, 0.7))
+            Theme.Text(g, If(i = 0, Lang.T("Απλές", "Simple"), Lang.T("Πλήρεις", "Full")), Theme.F(8.5F, active), half, If(active, Theme.Ink, Theme.Dim_), CenterText)
+        Next
+        _chords = Analyzer.Shown(_song.Analysis, ChordShift, FullChords)
         g.SetClip(New Rectangle(hw, 0, ww, Height))
-        For Each c In _song.Analysis.Chords
+        For Each c In _chords
             If c.Finish < _from OrElse c.Start > _to Then Continue For
             Dim x0 = XOf(c.Start), x1 = XOf(c.Finish)
             Dim r = New Rectangle(x0 + 1, RulerHeight() + Dip(1), Math.Max(1, x1 - x0 - 2), Dip(23))
             Theme.Fill(g, r, Dip(4), Theme.Raised)
-            Dim name = Analyzer.Transpose(c.Name, ChordShift)
-            If TextWidth(name, Theme.F(9, True)) <= r.Width - Dip(2) Then Theme.Text(g, name, Theme.F(9, True), r, Theme.Ink, CenterText)
+            For Each pt In {9.0F, 7.5F}
+                If TextWidth(c.Name, Theme.F(pt, True)) > r.Width - Dip(2) Then Continue For
+                Theme.Text(g, c.Name, Theme.F(pt, True), r, Theme.Ink, CenterText)
+                Exit For
+            Next
         Next
         g.ResetClip()
         ' lanes
@@ -397,7 +445,8 @@ Public Class MixerView
     Private Function Find(p As Point, ByRef laneNo As Integer) As Part
         laneNo = -1
         If _song Is Nothing Then Return Part.None
-        If p.Y < TopHeight() Then Return If(p.X >= HeadWidth(), Part.Ruler, Part.None)
+        If ModeRect().Contains(p) Then Return Part.ChordMode
+        If p.Y < TopHeight() Then Return If(p.X < HeadWidth(), Part.None, If(p.Y >= RulerHeight() AndAlso p.Y < RulerHeight() + Dip(26), Part.Chord, Part.Ruler))
         For k = 0 To Tracks() - 1
             If Not Lane(k).Contains(p) Then Continue For
             laneNo = k
@@ -413,6 +462,8 @@ Public Class MixerView
     Public Function HintAt(p As Point) As String
         Dim k As Integer
         Select Case Find(p, k)
+            Case Part.ChordMode : Return Lang.T("Απλές: μόνο ματζόρε και μινόρε. Πλήρεις: και 7, sus, dim και άλλο μπάσο.", "Simple: only major and minor. Full: also 7, sus, dim and other bass notes.")
+            Case Part.Chord : Return Lang.T("Κλικ για αλλαγή της συγχορδίας", "Click to change the chord") & If(_editing, Lang.T(" (δεξί κλικ)", " (right-click)"), "")
             Case Part.Mute : Return Lang.T("Σίγαση", "Mute") & $" ({k + 1})"
             Case Part.Solo : Return Lang.T("Μόνο αυτό", "Solo") & $" (Shift+{k + 1})"
             Case Part.Volume : Return Lang.T("Ένταση: ", "Volume: ") & CInt(_engine.State.Volume(k) * 100) & "%"
@@ -501,6 +552,15 @@ Public Class MixerView
         Return New Point(XOf(seconds), l.Y + l.Height \ 2)
     End Function
 
+    Friend Function ChordPoint(seconds As Double) As Point
+        Return New Point(XOf(seconds), RulerHeight() + Dip(12))
+    End Function
+
+    Friend Function ModePoint() As Point
+        Dim r = ModeRect()
+        Return New Point(r.X + r.Width \ 2, r.Y + r.Height \ 2)
+    End Function
+
     Public Event MenuWanted As EventHandler(Of Point)
 
     Public Sub SetChosen(sel As Selection)
@@ -520,6 +580,25 @@ Public Class MixerView
         If _song Is Nothing Then Return
         Dim k As Integer
         Dim hit = Find(e.Location, k)
+        If hit = Part.ChordMode Then
+            If e.Button = MouseButtons.Left Then
+                FullChords = Not FullChords
+                Redraw()
+                RaiseEvent ChordModeChanged(Me, EventArgs.Empty)
+            End If
+            Return
+        End If
+        If hit = Part.Chord Then
+            If e.Button = MouseButtons.Right Then
+                AskChord(e.Location)
+                Return
+            End If
+            ' dragging over the chords does the same as on the ruler
+            hit = Part.Ruler
+            _onChord = Not _editing
+        Else
+            _onChord = False
+        End If
         If e.Button = MouseButtons.Right AndAlso _editing AndAlso (hit = Part.Wave OrElse hit = Part.Ruler) Then
             ' a right-click inside the selection keeps it, elsewhere it first puts the cursor there
             Dim t = CLng(SecondsAt(e.X) * Pcm.Rate)
@@ -602,6 +681,7 @@ Public Class MixerView
         If was = Part.Ruler AndAlso Not _editing Then
             If Math.Abs(XOf(SecondsAt(e.X)) - XOf(_dragStart)) <= Dip(5) Then
                 RaiseEvent SeekTo(Me, _dragStart)
+                If _onChord AndAlso e.Button = MouseButtons.Left Then AskChord(e.Location)
             Else
                 _engine.LoopOn = _engine.LoopEnd > _engine.LoopStart
                 RaiseEvent LoopDrawn(Me, EventArgs.Empty)

@@ -286,6 +286,12 @@ Public Class MainForm
                                          UpdateButtons()
                                      End Sub
         AddHandler _mixer.MixChanged, Sub() MixChanged()
+        AddHandler _mixer.ChordWanted, Sub(s, c) ChordMenu(c)
+        AddHandler _mixer.ChordModeChanged, Sub()
+                                                _set.FullChords = _mixer.FullChords
+                                                _set.Save()
+                                                Tick()
+                                            End Sub
         AddHandler _mixer.MouseMove, Sub(s, e)
                                          Dim h = _mixer.HintAt(e.Location)
                                          If h <> _mixHint Then _mixHint = h : _tips.SetToolTip(_mixer, h)
@@ -412,7 +418,7 @@ Public Class MainForm
         Dim shift = CInt(_pitch.Value)
         Dim chips As New List(Of String)
         If _song.Analysis.Bpm > 0 Then chips.Add(CInt(_song.Analysis.Bpm * _speed.Value) & " BPM")
-        If _song.Analysis.Key <> "" Then chips.Add(Lang.T("Τονικότητα ", "Key ") & Analyzer.Transpose(_song.Analysis.Key, shift))
+        If _song.Analysis.Key <> "" Then chips.Add(Lang.T("Τονικότητα ", "Key ") & Analyzer.Spell(Analyzer.Transpose(_song.Analysis.Key, shift), Analyzer.Transpose(_song.Analysis.Key, shift)))
         chips.Add(_song.ModelName)
         For Each c In chips
             Dim w = TextWidth(c, Theme.F(8.5F, True)) + Dip(18)
@@ -872,6 +878,124 @@ Public Class MainForm
         Await EditAsync(fx.Name, Sub(ct) _editor.Apply(c, fx, values, fx.Name, Nothing, ct), c)
     End Sub
 
+    ' ---------- chords ----------
+
+    Private _chordStop As CancellationTokenSource, _chordTask As Task(Of SongAnalysis)
+
+    Private Shared Function ChordName() As String
+        Return Lang.T("Αλλαγή συγχορδίας", "Change chord")
+    End Function
+
+    Private Function CanChangeChords() As Boolean
+        If _song Is Nothing OrElse _editing OrElse _recorder IsNot Nothing OrElse _chordTask IsNot Nothing Then Return False
+        If _lyricsJob Is Nothing Then Return True
+        MsgDialog.Info(Me, Lang.T("Γράφονται στίχοι", "Lyrics are being written"), Lang.T("Περίμενε να τελειώσουν ή ακύρωσέ τους πρώτα.", "Wait until they are ready or cancel them first."))
+        Return False
+    End Function
+
+    Private Sub ChordMenu(c As MixerView.ChordClick)
+        If Not CanChangeChords() Then Return
+        Dim m As New ContextMenuStrip
+        Dim span = c.Span
+        If span.Name = "" Then
+            m.Items.Add(Lang.T("Προσθήκη συγχορδίας…", "Add a chord…"), Nothing, Sub() AskChord(span, span.Start))
+        Else
+            m.Items.Add(Lang.T($"Αλλαγή του {span.Name}…", $"Change {span.Name}…"), Nothing, Sub() AskChord(span, span.Start))
+            ' the beat nearest to the mouse, when the chord is long enough to be divided
+            Dim beat = _song.Analysis.Beats.Where(Function(b) b > span.Start + 0.15 AndAlso b < span.Finish - 0.15).OrderBy(Function(b) Math.Abs(b - c.Seconds)).Select(Function(b) CType(b, Double?)).FirstOrDefault()
+            If beat.HasValue Then m.Items.Add(Lang.T("Αλλαγή μόνο από εδώ και μετά…", "Change only from here on…"), Nothing, Sub() AskChord(span, beat.Value))
+            m.Items.Add(Lang.T("Χωρίς συγχορδία εδώ", "No chord here"), Nothing, Sub() SetChords({(span.Start, span.Finish)}, ""))
+        End If
+        m.Items.Add(New ToolStripSeparator)
+        Dim back = m.Items.Add(Lang.T("Αναίρεση αλλαγής (Ctrl+Z)", "Undo the change (Ctrl+Z)"), Nothing, Sub() UndoEdit())
+        back.Enabled = _editor.UndoName = ChordName()
+        m.Items.Add(Lang.T("Νέα εύρεση όλων των συγχορδιών", "Find all chords again"), Nothing, Async Sub() Await FindChordsAsync(True))
+        Theme.StyleMenu(m)
+        AddHandler m.Closed, Sub() BeginInvoke(Sub() m.Dispose())
+        m.Show(_mixer, c.At)
+    End Sub
+
+    Private Sub AskChord(span As ChordSpan, from As Double)
+        If Not CanChangeChords() Then Return
+        Dim shift = CInt(_pitch.Value)
+        Dim others = _mixer.ShownChords().Where(Function(x) span.Name <> "" AndAlso x.Name = span.Name AndAlso x.Start <> span.Start).Select(Function(x) (x.Start, x.Finish)).ToList()
+        Dim chord As String, everywhere As Boolean
+        Using d As New ChordDialog(span.Name, Analyzer.Transpose(_song.Analysis.Key, shift), If(from = span.Start, others.Count, 0))
+            If d.ShowDialog(Me) <> DialogResult.OK Then Return
+            chord = Analyzer.Transpose(d.Chord(), -shift)
+            everywhere = d.Everywhere()
+        End Using
+        Dim parts As New List(Of (Double, Double)) From {(from, span.Finish)}
+        If everywhere Then parts.AddRange(others)
+        SetChords(parts, chord)
+    End Sub
+
+    Private Sub SetChords(parts As IEnumerable(Of (Double, Double)), chord As String)
+        If Not CanChangeChords() Then Return
+        HideResult()
+        Try
+            _editor.SetChords(parts, chord, ChordName())
+        Catch ex As Exception
+            Log.Write("Chord", ex)
+            MsgDialog.Fail(Me, Lang.T("Η αλλαγή δεν έγινε", "The change was not made"), ex.Message)
+        End Try
+        ChordsChanged()
+    End Sub
+
+    Private Sub ChordsChanged()
+        _mixer.Redraw()
+        _head.Invalidate()
+        UpdateEditBar()
+        Tick()
+    End Sub
+
+    ''' <summary>Listens for the chords again: when the user asks, or once for a song from an older version.</summary>
+    Private Async Function FindChordsAsync(asked As Boolean) As Task
+        If _song Is Nothing OrElse _chordTask IsNot Nothing Then Return
+        If asked AndAlso Not CanChangeChords() Then Return
+        Dim song = _song, files = String.Join("|", song.Files), before = song.Analysis
+        Dim stopper As New CancellationTokenSource
+        _chordStop = stopper
+        If asked Then UseWaitCursor = True
+        Dim found As SongAnalysis = Nothing
+        Try
+            Dim names = song.StemFiles(), beats = song.Analysis.Beats
+            _chordTask = Task.Run(Function() Analyzer.KeyAndChords(names, beats, stopper.Token))
+            found = Await _chordTask
+        Catch ex As OperationCanceledException
+        Catch ex As Exception
+            Log.Write("Chords", ex)
+        End Try
+        If _chordStop Is stopper Then _chordStop = Nothing : _chordTask = Nothing
+        stopper.Dispose()
+        If IsDisposed Then Return
+        If asked Then UseWaitCursor = False
+        ' a change in the meantime moved the sound: next time, then
+        If found Is Nothing OrElse song IsNot _song OrElse _editing OrElse String.Join("|", song.Files) <> files OrElse song.Analysis IsNot before Then Return
+        If asked Then
+            HideResult()
+            _editor.ReplaceChords(found, ChordName())
+        Else
+            song.Analysis.Key = found.Key
+            song.Analysis.Chords = found.Chords
+            song.Analysis.ChordVersion = found.ChordVersion
+            SaveSong()
+        End If
+        ChordsChanged()
+    End Function
+
+    ''' <summary>The search has the sound files open; they must be free before a song is deleted.</summary>
+    Private Sub StopChordSearch()
+        If _chordTask Is Nothing Then Return
+        _chordStop.Cancel()
+        Try
+            _chordTask.Wait(5000)
+        Catch ex As AggregateException
+        End Try
+        _chordStop = Nothing
+        _chordTask = Nothing
+    End Sub
+
     ' ---------- recording ----------
 
     Private _recordFrom As Double
@@ -972,6 +1096,7 @@ Public Class MainForm
         If song.Seconds > 0 Then UpdateEditBar()
         _speed.Value = 1 : _pitch.Value = 0
         _mixer.ChordShift = 0
+        _mixer.FullChords = _set.FullChords
         _mixer.Open(song, _engine)
         _lyrics.Open(song.Lyrics)
         _songPanel.Visible = True
@@ -984,9 +1109,11 @@ Public Class MainForm
         Catch ex As Exception
             Log.Write("Waveforms", ex)      ' the song can have been deleted meanwhile
         End Try
+        If song Is _song AndAlso song.Analysis.ChordVersion < Analyzer.ChordVersion Then Await FindChordsAsync(False)
     End Sub
 
     Private Sub CloseSong()
+        StopChordSearch()
         StopRecording(False)
         HideResult()
         If _saveTimer.Enabled Then _saveTimer.Stop() : SaveSong()
@@ -1353,7 +1480,13 @@ Public Class MainForm
         If _engine.RampUp AndAlso Math.Abs(_engine.Speed - _speed.Value) > 0.001 Then _speed.Value = _engine.Speed
         If Math.Abs(_lastSpeed - _speed.Value) > 0.001 Then _lastSpeed = _speed.Value : _head.Invalidate()
         Dim c = _song.Analysis.Chords.FirstOrDefault(Function(x) t >= x.Start AndAlso t < x.Finish)
-        Dim name = If(c Is Nothing, "", Analyzer.Transpose(c.Name, CInt(_pitch.Value)))
+        Dim name = ""
+        If c IsNot Nothing Then
+            Dim key = Analyzer.Transpose(_song.Analysis.Key, CInt(_pitch.Value))
+            name = Analyzer.Transpose(c.Name, CInt(_pitch.Value))
+            If Not _set.FullChords Then name = Analyzer.Simple(name, key)
+            name = Analyzer.Spell(name, key)
+        End If
         Dim text = Fmt.Time(t)
         If name <> _chordNow OrElse text <> _timeText Then
             _chordNow = name : _timeText = text
@@ -1471,8 +1604,8 @@ Public Class MainForm
             Case Keys.L : ToggleLoop() : Return True
             Case Keys.K : ToggleKaraoke() : Return True
             Case Keys.Control Or Keys.O : PickFiles() : Return True
-            Case Keys.Control Or Keys.Z : If _tabEdit.Checked Then UndoEdit() : Return True
-            Case Keys.Control Or Keys.Y : If _tabEdit.Checked Then RedoEdit() : Return True
+            Case Keys.Control Or Keys.Z : If _tabEdit.Checked OrElse (_tabMixer.Checked AndAlso _editor?.UndoName = ChordName()) Then UndoEdit() : Return True
+            Case Keys.Control Or Keys.Y : If _tabEdit.Checked OrElse (_tabMixer.Checked AndAlso _editor?.RedoName = ChordName()) Then RedoEdit() : Return True
             Case Keys.Control Or Keys.X : If _tabEdit.Checked Then CutPart() : Return True
             Case Keys.Control Or Keys.C : If _tabEdit.Checked Then CopyPart() : Return True
             Case Keys.Control Or Keys.V : If _tabEdit.Checked Then PastePart(False) : Return True
@@ -1576,6 +1709,36 @@ Public Class MainForm
     End Function
 
     ''' <summary>Copy and paste with mouse messages and shortcut keys, as a user does it. Says what went wrong, or Nothing.</summary>
+    Friend Function TestChords() As String
+        Dim files = String.Join("|", _song.Files), names = String.Join(" ", _song.Analysis.Chords.Select(Function(c) c.Name))
+        If _song.Analysis.ChordVersion <> Analyzer.ChordVersion Then Return "the chords are from the old version"
+        ' the switch
+        Dim was = _mixer.FullChords
+        TestMouse(&H201, _mixer.ModePoint(), True) : TestMouse(&H202, _mixer.ModePoint(), False)
+        If _mixer.FullChords = was OrElse _set.FullChords = was Then Return "the switch did not change"
+        _mixer.Refresh()
+        ' a click opens the menu
+        Dim opened = False
+        Dim seen As EventHandler(Of MixerView.ChordClick) = Sub(s, e) opened = e.Span.Name <> ""
+        AddHandler _mixer.ChordWanted, seen
+        Dim first = _mixer.ShownChords()(0), at = _mixer.ChordPoint((first.Start + first.Finish) / 2)
+        TestMouse(&H201, at, True) : TestMouse(&H202, at, False)
+        RemoveHandler _mixer.ChordWanted, seen
+        If Not opened Then Return "the click did not reach the chord"
+        SendKeys.Flush()
+        ' change it, with the pitch as it is, and take it back
+        SetChords({(first.Start, first.Finish)}, "F#m7b5/C")
+        _mixer.Refresh()
+        If Not _mixer.ShownChords().Any(Function(c) c.Start = first.Start AndAlso c.Name.StartsWith("F#m")) Then Return "the change is not shown"
+        TestShot?.Invoke()
+        _editor.Undo()
+        ChordsChanged()
+        If String.Join(" ", _song.Analysis.Chords.Select(Function(c) c.Name)) <> names OrElse String.Join("|", _song.Files) <> files Then Return "undo did not bring the chords back"
+        TestMouse(&H201, _mixer.ModePoint(), True) : TestMouse(&H202, _mixer.ModePoint(), False)
+        If _mixer.FullChords <> was Then Return "the switch did not go back"
+        Return Nothing
+    End Function
+
     Friend Async Function TestPaste() As Task(Of String)
         Const drums As Integer = 1, piano As Integer = 4
         Dim files = String.Join("|", _song.Files), length = _song.Seconds

@@ -561,3 +561,74 @@ Public Class RenameDialog
         song.Save()
     End Sub
 End Class
+
+''' <summary>Chooses root, kind and bass note of a chord.</summary>
+Public Class ChordDialog
+    Inherits DialogBase
+
+    Private ReadOnly _root As New Choice, _kind As New Choice, _bass As New Choice, _everywhere As New Choice
+    Private ReadOnly _big As Label
+    Private ReadOnly _key As String
+
+    ''' <param name="same">How many other places have the same chord.</param>
+    Public Sub New(chord As String, key As String, same As Integer)
+        MyBase.New(Lang.T("Αλλαγή συγχορδίας", "Change chord"), 460, 356)
+        _key = key
+        _big = AddLabel("", 24, 16, 412, 48, False, 22, True)
+        _big.TextAlign = ContentAlignment.MiddleCenter
+        Row(78, Lang.T("Νότα", "Note"), _root)
+        Row(126, Lang.T("Είδος", "Kind"), _kind)
+        Row(174, Lang.T("Μπάσο", "Bass"), _bass)
+        _bass.Add("", Lang.T("Ίδιο με τη νότα", "Same as the note"))
+        For i = 0 To 11
+            Dim n = Analyzer.Spell(Analyzer.Compose(i, "", i), key)
+            _root.Add(i.ToString(), n)
+            _bass.Add(i.ToString(), n)
+        Next
+        For Each k In {("", "Ματζόρε – χαρούμενη", "Major – happy"), ("m", "Μινόρε – λυπημένη", "Minor – sad"),
+                       ("7", "7 – μπλουζ, ζητά συνέχεια", "7 – bluesy, wants to move on"), ("maj7", "maj7 – απαλή, ονειρική", "maj7 – soft, dreamy"),
+                       ("m7", "m7 – λυπημένη αλλά γλυκιά", "m7 – sad but smooth"), ("sus2", "sus2 – ανοιχτή", "sus2 – open"),
+                       ("sus4", "sus4 – ανοιχτή, περιμένει", "sus4 – open, waiting"), ("6", "6 – ζεστή, παλιά", "6 – warm, old-fashioned"),
+                       ("add9", "add9 – ματζόρε, πιο πλούσια", "add9 – major, richer"), ("dim", "dim – ένταση", "dim – tense"),
+                       ("m7b5", "m7b5 – ένταση, τζαζ", "m7b5 – tense, jazz"), ("aug", "aug – παράξενη", "aug – strange"),
+                       ("5", "5 – ροκ κιθάρα (power chord)", "5 – rock guitar (power chord)")}
+            _kind.Add(k.Item1, Lang.T(k.Item2, k.Item3))
+        Next
+        Dim root, bass As Integer, kind As String = Nothing
+        If Not Analyzer.Parse(chord, root, kind, bass) Then root = 0 : bass = 0 : kind = ""
+        _root.Value = root.ToString()
+        _kind.Value = kind
+        _bass.Value = If(bass = root, "", bass.ToString())
+        If same > 0 Then
+            Row(222, Lang.T("Πού", "Where"), _everywhere)
+            _everywhere.Add("one", Lang.T("Μόνο εδώ", "Only here"))
+            _everywhere.Add("all", Lang.T($"Και στα άλλα {same} σημεία με {chord}", $"Also in the {same} other places with {chord}"))
+            _everywhere.Value = "one"
+        End If
+        For Each c In {_root, _kind, _bass}
+            AddHandler c.Changed, Sub() ShowName()
+        Next
+        ShowName()
+        AddButton(Lang.T("Αλλαγή", "Change"), Look.Primary, DialogResult.OK)
+        AddButton(Lang.T("Άκυρο", "Cancel"), Look.Normal, DialogResult.Cancel)
+    End Sub
+
+    Private Sub Row(y As Integer, caption As String, c As Choice)
+        AddLabel(caption, 24, y + 7, 92, 24, False, 9.5F, True)
+        c.Bounds = New Rectangle(Dip(120), Dip(y), Dip(316), Dip(36))
+        Body.Controls.Add(c)
+    End Sub
+
+    Private Sub ShowName()
+        _big.Text = Analyzer.Spell(Chord(), _key)
+    End Sub
+
+    Public Function Chord() As String
+        Dim root = Integer.Parse(_root.Value)
+        Return Analyzer.Compose(root, _kind.Value, If(_bass.Value = "", root, Integer.Parse(_bass.Value)))
+    End Function
+
+    Public Function Everywhere() As Boolean
+        Return _everywhere.Value = "all"
+    End Function
+End Class

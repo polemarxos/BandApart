@@ -92,6 +92,7 @@ Public Class AppSettings
     Public Property CleanVocals As Boolean = False     ' for every new song
     Public Property CleanBig As Boolean = False        ' and with the big model
     Public Property Device As String = "auto"          ' auto, cpu, gpu:<name>
+    Public Property FullChords As Boolean = False      ' Am7/G instead of Am
     Public Property LyricsLanguage As String = "auto"
     Public Property Volume As Single = 0.9F
     Public Property ExportFormat As String = "mp3"

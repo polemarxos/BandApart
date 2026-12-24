@@ -12,11 +12,27 @@ Public Class SongAnalysis
     Public Property Key As String = ""
     Public Property Beats As New List(Of Double)
     Public Property Chords As New List(Of ChordSpan)
+    ''' <summary>0 for songs from before the app knew more than major and minor.</summary>
+    Public Property ChordVersion As Integer
 End Class
 
 ''' <summary>Tempo, beats, key and chords, worked out from the separated stems (cleaner than from the full song).</summary>
 Public Module Analyzer
     Private ReadOnly Notes As String() = {"C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"}
+
+    Public Const ChordVersion As Integer = 2
+
+    ''' <summary>Only key and chords, for a song whose beats are known.</summary>
+    Public Function KeyAndChords(files As String(), beats As List(Of Double), ct As CancellationToken) As SongAnalysis
+        Dim r(Stems.Count - 1) As PcmReader
+        Try
+            For i = 0 To Stems.Count - 1 : r(i) = New PcmReader(files(i)) : Next
+            Dim chroma = ChromaFrames(r, r.Max(Function(x) x.Frames), ct)
+            Return New SongAnalysis With {.Key = EstimateKey(chroma.Item1), .Chords = FindChords(chroma.Item1, chroma.Item2, chroma.Item3, beats), .ChordVersion = ChordVersion}
+        Finally
+            For Each x In r : x?.Dispose() : Next
+        End Try
+    End Function
 
     Public Function Analyze(files As String(), ct As CancellationToken) As SongAnalysis
         Dim res As New SongAnalysis
@@ -45,6 +61,7 @@ Public Module Analyzer
             Dim chroma = ChromaFrames(r, frames, ct)
             res.Key = EstimateKey(chroma.Item1)
             res.Chords = FindChords(chroma.Item1, chroma.Item2, chroma.Item3, res.Beats)
+            res.ChordVersion = ChordVersion
         Finally
             For Each x In r : x?.Dispose() : Next
         End Try
@@ -172,13 +189,8 @@ Public Module Analyzer
         Dim n = CInt(Math.Max(1, frames \ ChromaHop))
         Dim fft As New Fft(size)
         Dim hann = BandApart.Fft.Hann(size)
-        Dim cls(size \ 2) As Integer
-        For b = 0 To size \ 2
-            Dim hz = b * Pcm.Rate / CDbl(size)
-            cls(b) = -1
-            If hz >= 60 AndAlso hz <= 1100 Then cls(b) = ((CInt(Math.Round(12 * Math.Log(hz / 440, 2))) + 9) Mod 12 + 12) Mod 12
-        Next
         Dim harmony(n - 1)() As Double, low(n - 1)() As Double
+        Dim top = CInt(TopHz * size / Pcm.Rate), from = CInt(LoHz * size / Pcm.Rate)
         Parallel.For(0, n, New ParallelOptions With {.CancellationToken = ct},
             Sub(f)
                 Dim buf(size * 2 - 1) As Short
@@ -188,7 +200,7 @@ Public Module Analyzer
                     SyncLock r(s)
                         r(s).Read(CLng(f) * ChromaHop + ChromaHop \ 2 - size \ 2, buf, size)
                     End SyncLock
-                    Dim g = If(s = StemKind.Vocals, 0.3F, 1.0F) / 65536
+                    Dim g = If(s = StemKind.Vocals, VoiceWeight, 1.0F) / 65536
                     For i = 0 To size - 1
                         Dim v = (CSng(buf(i * 2)) + buf(i * 2 + 1)) * g * hann(i)
                         If s = StemKind.Bass Then im(i) += v Else re(i) += v
@@ -196,14 +208,18 @@ Public Module Analyzer
                 Next
                 fft.Forward(re, im)
                 Dim h(11) As Double, l(11) As Double
-                For b = 1 To size \ 2 - 1
-                    Dim c = cls(b)
-                    If c < 0 Then Continue For
+                Dim ph(size \ 2) As Double, pl(size \ 2) As Double
+                For b = 1 To top + 2
                     Dim m = size - b
                     Dim ar = (re(b) + re(m)) * 0.5, ai = (im(b) - im(m)) * 0.5
                     Dim br = (im(b) + im(m)) * 0.5, bi = (re(m) - re(b)) * 0.5
-                    h(c) += ar * ar + ai * ai
-                    If b * Pcm.Rate / size < 400 Then l(c) += br * br + bi * bi
+                    ph(b) = ar * ar + ai * ai
+                    pl(b) = br * br + bi * bi
+                Next
+                ' only the peaks: the slopes of a loud note would count for its neighbours
+                For b = 3 To top
+                    If b >= from AndAlso ph(b) > ph(b - 1) AndAlso ph(b) >= ph(b + 1) AndAlso ph(b) > ph(b - 2) AndAlso ph(b) >= ph(b + 2) Then h(PitchClass(b, ph, size)) += ph(b)
+                    If b * Pcm.Rate / size < 400 AndAlso pl(b) > pl(b - 1) AndAlso pl(b) >= pl(b + 1) AndAlso pl(b) > pl(b - 2) AndAlso pl(b) >= pl(b + 2) Then l(PitchClass(b, pl, size)) += pl(b)
                 Next
                 ' energy instead of level: the notes that are played stand out from their overtones
                 For i = 0 To 11 : h(i) = Math.Sqrt(h(i)) : l(i) = Math.Sqrt(l(i)) : Next
@@ -211,6 +227,14 @@ Public Module Analyzer
                 low(f) = l
             End Sub)
         Return Tuple.Create(harmony, low, ChromaHop / CDbl(Pcm.Rate))
+    End Function
+
+    ''' <summary>The note of a peak; its exact place is between the lines of the spectrum.</summary>
+    Private Function PitchClass(b As Integer, power() As Double, size As Integer) As Integer
+        Dim a = Math.Log(power(b - 1) + 1.0E-30), m = Math.Log(power(b) + 1.0E-30), c = Math.Log(power(b + 1) + 1.0E-30)
+        Dim bend = a - 2 * m + c
+        Dim hz = (b + If(bend < 0, Math.Clamp(0.5 * (a - c) / bend, -0.5, 0.5), 0)) * Pcm.Rate / size
+        Return ((CInt(Math.Round(12 * Math.Log(hz / 440, 2))) + 9) Mod 12 + 12) Mod 12
     End Function
 
     Public Function EstimateKey(chroma As Double()()) As String
@@ -242,7 +266,55 @@ Public Module Analyzer
         Return a / Math.Sqrt(b * c + 0.000000001)
     End Function
 
-    ''' <summary>One chord per beat (major, minor or none), smoothed so that it only changes when the sound really does.</summary>
+    ''' <summary>The kinds of chords, as steps above the root, and how sure the notes must be before one is chosen.</summary>
+    Private ReadOnly Kinds As (Name As String, Tones As Integer(), Cost As Double)() = {
+        ("", {0, 4, 7}, 0.0), ("m", {0, 3, 7}, 0.0),
+        ("7", {0, 4, 7, 10}, 0.032), ("maj7", {0, 4, 7, 11}, 0.032), ("m7", {0, 3, 7, 10}, 0.032),
+        ("sus2", {0, 2, 7}, 0.044), ("sus4", {0, 5, 7}, 0.044), ("6", {0, 4, 7, 9}, 0.035), ("add9", {0, 2, 4, 7}, 0.035),
+        ("dim", {0, 3, 6}, 0.051), ("m7b5", {0, 3, 6, 10}, 0.051), ("aug", {0, 4, 8}, 0.051), ("5", {0, 7}, 0.052)}
+
+    ' found by trying some thousands of combinations on songs with known chords
+    Private Const BassWeight As Double = 0.02, RootBonus As Double = 0.1, Change As Double = 0.135, Gam As Double = 0.9
+    Private Const KeyCost As Double = 0.022           ' for each note outside the key
+    Private Const SlashShare As Double = 0.42
+    Private Const LoHz As Double = 100, TopHz As Double = 1100
+    Private Const VoiceWeight As Single = 0.08F       ' a melody goes through many notes that are not in the chord
+    ''' <summary>Overtones: steps above the note, and their share of its energy.</summary>
+    Private ReadOnly Overtones As (Offset As Integer, Share As Double)() = {(0, 1.0), (7, 0.238), (4, 0.027), (10, 0.022)}
+
+    ''' <summary>
+    ''' How strongly each of the 12 notes is really played. A string or a voice also sounds its overtones: a C carries some G,
+    ''' E and Bb. They are taken out, or every C would look like a C7.
+    ''' </summary>
+    Friend Function PlayedNotes(level As Double()) As Double()
+        Dim energy = level.Select(Function(v) v * v).ToArray()
+        Dim x = energy.ToArray()
+        ' multiplicative updates: never negative, and close enough after 60 rounds
+        For round = 1 To 60
+            Dim made(11) As Double
+            For i = 0 To 11
+                For Each q In Overtones : made((i + q.Offset) Mod 12) += x(i) * q.Share : Next
+            Next
+            Dim nx(11) As Double
+            For i = 0 To 11
+                Dim up = 0.0, down = 0.0
+                For Each q In Overtones
+                    Dim j = (i + q.Offset) Mod 12
+                    up += q.Share * energy(j) : down += q.Share * made(j)
+                Next
+                nx(i) = x(i) * up / (down + 0.000000000001)
+            Next
+            x = nx
+        Next
+        Return x.Select(Function(v) Math.Sqrt(v)).ToArray()
+    End Function
+
+    Private Function Unit(x As Double()) As Double()
+        Dim n = Math.Sqrt(x.Sum(Function(v) v * v)) + 0.000000001
+        Return x.Select(Function(v) v / n).ToArray()
+    End Function
+
+    ''' <summary>One chord per beat, or none, smoothed so that it only changes when the sound really does.</summary>
     Public Function FindChords(harmony As Double()(), low As Double()(), secs As Double, beats As List(Of Double)) As List(Of ChordSpan)
         Dim res As New List(Of ChordSpan)
         Dim total = harmony.Length * secs
@@ -260,7 +332,10 @@ Public Module Analyzer
         Dim level = harmony.Average(Function(h) h.Sum()) + low.Average(Function(h) h.Sum())
         If level <= 0.0001 Then Return res
 
-        Dim fit(n - 1, 24) As Double
+        Dim none = 12 * Kinds.Length
+        Dim tonic = Major(EstimateKey(harmony)), inKey(11) As Boolean
+        For i = 0 To 11 : inKey(i) = tonic < 0 OrElse InScale(tonic, i) : Next
+        Dim fit(n - 1, none) As Double, bass(n - 1)() As Double
         For s = 0 To n - 1
             Dim c(11) As Double, d(11) As Double
             Dim loud = 0.0
@@ -274,39 +349,42 @@ Public Module Analyzer
                 Next
             Next
             loud /= (b - a + 1)
+            Dim notes_ = Unit(PlayedNotes(c).Select(Function(v) Math.Pow(v, Gam)).ToArray()), deep = Unit(PlayedNotes(d))
+            bass(s) = deep
             ' the bass helps, but a loud passing note must not decide the chord
-            Dim nc = Math.Sqrt(c.Sum(Function(x) x * x)) + 0.000000001, nd = Math.Sqrt(d.Sum(Function(x) x * x)) + 0.000000001
-            For i = 0 To 11 : c(i) = c(i) / nc + 0.35 * d(i) / nd : Next
-            Dim norm = Math.Sqrt(c.Sum(Function(x) x * x)) + 0.000000001
+            Dim x = Unit(notes_.Select(Function(v, i) v + BassWeight * deep(i)).ToArray())
             For root = 0 To 11
-                For mode = 0 To 1
-                    Dim third = If(mode = 0, 4, 3)
-                    Dim v = (c(root) + c((root + third) Mod 12) + c((root + 7) Mod 12)) / (norm * Math.Sqrt(3))
-                    fit(s, root * 2 + mode) = v
+                For k = 0 To Kinds.Length - 1
+                    Dim sum = 0.0
+                    Dim outside = 0
+                    For Each q In Kinds(k).Tones
+                        sum += x((root + q) Mod 12)
+                        If Not inKey((root + q) Mod 12) Then outside += 1
+                    Next
+                    fit(s, root * Kinds.Length + k) = sum / Math.Sqrt(Kinds(k).Tones.Length) + RootBonus * deep(root) - Kinds(k).Cost - KeyCost * outside
                 Next
             Next
-            fit(s, 24) = If(loud < level * 0.08, 1.0, 0.55)
+            fit(s, none) = If(loud < level * 0.08, 1.3, 0.5)
         Next
 
         ' Viterbi: staying on a chord is free, changing costs a little
-        Const change As Double = 0.12
-        Dim best(24) As Double, back(n - 1, 24) As Integer
-        For k = 0 To 24 : best(k) = fit(0, k) : Next
+        Dim best(none) As Double, back(n - 1, none) As Integer
+        For k = 0 To none : best(k) = fit(0, k) : Next
         For s = 1 To n - 1
             Dim top = 0
-            For k = 1 To 24
+            For k = 1 To none
                 If best(k) > best(top) Then top = k
             Next
-            Dim nx(24) As Double
-            For k = 0 To 24
-                Dim stay = best(k), jump = best(top) - change
+            Dim nx(none) As Double
+            For k = 0 To none
+                Dim stay = best(k), jump = best(top) - Change
                 back(s, k) = If(stay >= jump, k, top)
                 nx(k) = Math.Max(stay, jump) + fit(s, k)
             Next
             best = nx
         Next
         Dim cur = 0
-        For k = 1 To 24
+        For k = 1 To none
             If best(k) > best(cur) Then cur = k
         Next
         Dim path(n - 1) As Integer
@@ -314,24 +392,111 @@ Public Module Analyzer
             path(s) = cur
             If s > 0 Then cur = back(s, cur)
         Next
-        For s = 0 To n - 1
-            Dim name = If(path(s) = 24, "", Notes(path(s) \ 2) & If(path(s) Mod 2 = 1, "m", ""))
-            If res.Count > 0 AndAlso res.Last().Name = name Then
-                res.Last().Finish = edges(s + 1)
-            Else
-                res.Add(New ChordSpan With {.Start = edges(s), .Finish = edges(s + 1), .Name = name})
+        Dim first = 0
+        For s = 1 To n
+            If s < n AndAlso path(s) = path(first) Then Continue For
+            If path(first) <> none Then
+                Dim root = path(first) \ Kinds.Length, kind = Kinds(path(first) Mod Kinds.Length)
+                ' another note of the chord in the bass, most of the time: C/E
+                Dim sum(11) As Double
+                For j = first To s - 1
+                    For i = 0 To 11 : sum(i) += bass(j)(i) * bass(j)(i) : Next
+                Next
+                Dim lowest = Array.IndexOf(sum, sum.Max())
+                Dim name = Notes(root) & kind.Name
+                If lowest <> root AndAlso sum(lowest) > SlashShare * (s - first) AndAlso kind.Tones.Contains((lowest - root + 12) Mod 12) Then name &= "/" & Notes(lowest)
+                res.Add(New ChordSpan With {.Start = edges(first), .Finish = edges(s), .Name = name})
             End If
+            first = s
         Next
-        res.RemoveAll(Function(x) x.Name = "")
         Return res
+    End Function
+
+    ' ---------- names ----------
+
+    Private ReadOnly Sharps As String() = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"}
+    Private ReadOnly Flats As String() = {"C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"}
+
+    ''' <summary>"C#m7/E" -> 1, "m7", 4. Without another bass note the last one is the root. False when it is no chord.</summary>
+    Public Function Parse(chord As String, ByRef root As Integer, ByRef kind As String, ByRef bass As Integer) As Boolean
+        root = -1 : kind = "" : bass = -1
+        If String.IsNullOrEmpty(chord) Then Return False
+        Dim cut = chord.IndexOf("/"c)
+        Dim main = If(cut < 0, chord, chord.Substring(0, cut))
+        Dim size = If(main.Length > 1 AndAlso (main(1) = "#"c OrElse main(1) = "b"c), 2, 1)
+        If main.Length < size Then Return False
+        root = NoteOf(main.Substring(0, size))
+        kind = main.Substring(size)
+        bass = If(cut < 0, root, NoteOf(chord.Substring(cut + 1)))
+        Return root >= 0 AndAlso bass >= 0
+    End Function
+
+    Private Function NoteOf(name As String) As Integer
+        Return Math.Max(Array.IndexOf(Sharps, name), Array.IndexOf(Flats, name))
+    End Function
+
+    ''' <summary>The way the app stores a chord.</summary>
+    Public Function Compose(root As Integer, kind As String, bass As Integer) As String
+        Return Notes(root) & kind & If(bass = root OrElse bass < 0, "", "/" & Notes(bass))
     End Function
 
     ''' <summary>"Am" moved by 2 semitones is "Bm".</summary>
     Public Function Transpose(chord As String, semitones As Integer) As String
-        If String.IsNullOrEmpty(chord) Then Return ""
-        Dim root = If(chord.Length > 1 AndAlso (chord(1) = "#"c OrElse chord(1) = "b"c), chord.Substring(0, 2), chord.Substring(0, 1))
-        Dim i = Array.IndexOf(Notes, root)
-        If i < 0 Then Return chord
-        Return Notes(((i + semitones) Mod 12 + 12) Mod 12) & chord.Substring(root.Length)
+        Dim root, bass As Integer, kind As String = Nothing
+        If Not Parse(chord, root, kind, bass) Then Return If(chord, "")
+        Return Compose(((root + semitones) Mod 12 + 12) Mod 12, kind, ((bass + semitones) Mod 12 + 12) Mod 12)
+    End Function
+
+    ''' <summary>Only major or minor, for easy playing: Am7/G -> Am. What has no third takes the one of the key.</summary>
+    Public Function Simple(chord As String, key As String) As String
+        Dim root, bass As Integer, kind As String = Nothing
+        If Not Parse(chord, root, kind, bass) Then Return If(chord, "")
+        Dim minor = {"m", "m7", "dim", "m7b5"}.Contains(kind)
+        If kind = "5" OrElse kind.StartsWith("sus") Then
+            Dim scale = Major(key)
+            If scale >= 0 Then minor = InScale(scale, root + 3) AndAlso Not InScale(scale, root + 4)
+        End If
+        Return Notes(root) & If(minor, "m", "")
+    End Function
+
+    ''' <summary>The major key with the same notes, or -1.</summary>
+    Private Function Major(key As String) As Integer
+        Dim root, bass As Integer, kind As String = Nothing
+        If Not Parse(key, root, kind, bass) Then Return -1
+        Return If(kind = "m", (root + 3) Mod 12, root)
+    End Function
+
+    Private Function InScale(tonic As Integer, note As Integer) As Boolean
+        Return {0, 2, 4, 5, 7, 9, 11}.Contains(((note - tonic) Mod 12 + 12) Mod 12)
+    End Function
+
+    ''' <summary>A chord or key as musicians write it in this key: Bb in F major, A# in B major.</summary>
+    Public Function Spell(chord As String, key As String) As String
+        Dim root, bass As Integer, kind As String = Nothing
+        If Not Parse(chord, root, kind, bass) Then Return If(chord, "")
+        Dim names = Notes
+        Select Case Major(key)
+            Case 7, 2, 9, 4, 11, 6 : names = Sharps
+            Case 5, 10, 3, 8, 1 : names = Flats
+        End Select
+        Return names(root) & kind & If(bass = root, "", "/" & names(bass))
+    End Function
+
+    ''' <summary>The chords as they are shown: moved with the pitch, simple or full, and written for the key.</summary>
+    Public Function Shown(a As SongAnalysis, semitones As Integer, full As Boolean) As List(Of ChordSpan)
+        Dim res As New List(Of ChordSpan)
+        Dim key = Transpose(a.Key, semitones)
+        For Each c In a.Chords
+            Dim name = Transpose(c.Name, semitones)
+            If Not full Then name = Simple(name, key)
+            name = Spell(name, key)
+            Dim last = If(res.Count = 0, Nothing, res(res.Count - 1))
+            If Not full AndAlso last IsNot Nothing AndAlso last.Name = name AndAlso c.Start - last.Finish < 0.02 Then
+                last.Finish = c.Finish
+            Else
+                res.Add(New ChordSpan With {.Start = c.Start, .Finish = c.Finish, .Name = name})
+            End If
+        Next
+        Return res
     End Function
 End Module

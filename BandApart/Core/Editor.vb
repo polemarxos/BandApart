@@ -103,6 +103,33 @@ Public NotInheritable Class SongEditor
         Commit(name, Sub() Song.Files = Stems.Ids.Take(Stems.Count).Select(Function(i) i & ".pcm").ToList())
     End Sub
 
+    ''' <summary>Puts one chord on each of the given parts of the song; an empty name leaves them without a chord.</summary>
+    Public Sub SetChords(parts As IEnumerable(Of (From As Double, UpTo As Double)), chord As String, name As String)
+        Commit(name,
+            Sub()
+                Dim all = Song.Analysis.Chords
+                For Each p In parts.ToList()
+                    Dim rest As New List(Of ChordSpan)
+                    For Each c In all
+                        If c.Start < p.From - 0.01 Then rest.Add(New ChordSpan With {.Start = c.Start, .Finish = Math.Min(c.Finish, p.From), .Name = c.Name})
+                        If c.Finish > p.UpTo + 0.01 Then rest.Add(New ChordSpan With {.Start = Math.Max(c.Start, p.UpTo), .Finish = c.Finish, .Name = c.Name})
+                    Next
+                    If chord <> "" Then rest.Add(New ChordSpan With {.Start = p.From, .Finish = p.UpTo, .Name = chord})
+                    all = rest.OrderBy(Function(c) c.Start).ToList()
+                Next
+                Song.Analysis.Chords = all
+            End Sub)
+    End Sub
+
+    Public Sub ReplaceChords(found As SongAnalysis, name As String)
+        Commit(name,
+            Sub()
+                Song.Analysis.Key = found.Key
+                Song.Analysis.Chords = found.Chords
+                Song.Analysis.ChordVersion = found.ChordVersion
+            End Sub)
+    End Sub
+
     ''' <summary>Runs one change; if it fails, the song stays as it was.</summary>
     Private Sub Commit(name As String, change As Action)
         Dim before = Take(name)
