@@ -171,6 +171,11 @@ Public Module Tester
             f.TestShot = Sub() Shot(f, tag & "-14-chords")
             Dim chords = f.TestChords()
             Say(chords Is Nothing, "chords: switch, click, change and undo: " & If(chords, "works"))
+            Dim oldSong = f.TestOldSong()
+            Dim oldClock = Stopwatch.StartNew()
+            While Not oldSong.IsCompleted AndAlso oldClock.Elapsed.TotalSeconds < 60 : Wait(50) : End While
+            Dim oldWrong = If(oldSong.IsCompletedSuccessfully, oldSong.Result, If(oldSong.IsFaulted, oldSong.Exception.ToString(), "it did not finish"))
+            Say(oldWrong Is Nothing, "a song from an older version gets the new chords: " & If(oldWrong, "works"))
             f.TestSelect(0, 1, 1)
             f.TestShot = Sub() Shot(f, tag & "-13-paste")
             Dim paste = f.TestPaste()

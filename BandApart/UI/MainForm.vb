@@ -1710,6 +1710,27 @@ Public Class MainForm
     End Function
 
     ''' <summary>Copy and paste with mouse messages and shortcut keys, as a user does it. Says what went wrong, or Nothing.</summary>
+    ''' <summary>A song from before the new chords: it is updated once, saved, and can be deleted while that runs.</summary>
+    Friend Async Function TestOldSong() As Task(Of String)
+        Dim names = String.Join(" ", _song.Analysis.Chords.Select(Function(c) c.Name)), beats = _song.Analysis.Beats.Count
+        _song.Analysis.ChordVersion = 0
+        _song.Analysis.Chords = New List(Of ChordSpan) From {New ChordSpan With {.Start = 0, .Finish = 3, .Name = "Bbm"}}
+        Await FindChordsAsync(False)
+        If String.Join(" ", _song.Analysis.Chords.Select(Function(c) c.Name)) <> names Then Return "other chords than before"
+        If _song.Analysis.Beats.Count <> beats Then Return "the beats changed"
+        If Not File.ReadAllText(Path.Combine(_song.Folder, "song.json")).Contains("""ChordVersion"": " & Analyzer.ChordVersion) Then Return "not saved"
+        Dim running = FindChordsAsync(False)
+        Dim watch = Stopwatch.StartNew()
+        StopChordSearch()
+        If watch.ElapsedMilliseconds > 3000 Then Return "stopping took " & watch.ElapsedMilliseconds & " ms"
+        Await running
+        For Each f In _song.StemFiles().Take(1)
+            Using New FileStream(f, FileMode.Open, FileAccess.Read, FileShare.Read) : End Using
+        Next
+        If String.Join(" ", _song.Analysis.Chords.Select(Function(c) c.Name)) <> names Then Return "a stopped search changed the chords"
+        Return If(_chordTask Is Nothing, Nothing, "the search did not end")
+    End Function
+
     Friend Function TestChords() As String
         Dim files = String.Join("|", _song.Files), names = String.Join(" ", _song.Analysis.Chords.Select(Function(c) c.Name))
         If _song.Analysis.ChordVersion <> Analyzer.ChordVersion Then Return "the chords are from the old version"
