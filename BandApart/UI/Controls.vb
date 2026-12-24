@@ -99,6 +99,7 @@ Public Class Btn
         Dim total = tw + If(IconName Is Nothing, 0, isz + If(tw > 0, Dip(8), 0)) + If(ShowArrow, Dip(20), 0)
         Dim x = Math.Max(Dip(8), (Width - total) \ 2)
         If Text = "" Then x = (Width - isz) \ 2
+        If ShowArrow Then x = Dip(14)
         If IconName IsNot Nothing Then
             ' a triangle looks off-centre when it is centred by its box
             Icons.Draw(g, IconName, New Rectangle(x + If(IconName = "play" AndAlso Circle, Dip(1), 0), (Height - isz) \ 2, isz, isz), ink)
@@ -270,7 +271,7 @@ Public Class SongList
     Protected Overrides Sub OnDrawItem(e As DrawItemEventArgs)
         If e.Index < 0 OrElse e.Index >= Items.Count OrElse e.Bounds.Width <= 0 OrElse e.Bounds.Height <= 0 Then Return
         ' draw to a picture first, a list box does not do that by itself
-        Using bmp As New Bitmap(e.Bounds.Width, e.Bounds.Height)
+        Using bmp As New Bitmap(e.Bounds.Width, e.Bounds.Height, Imaging.PixelFormat.Format32bppRgb)
             Using g = Graphics.FromImage(bmp)
                 g.Clear(BackColor)
                 Dim song = DirectCast(Items(e.Index), Song)

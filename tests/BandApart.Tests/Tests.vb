@@ -205,6 +205,15 @@ Public Class CoreTests
         Assert.Equal("", Analyzer.Transpose("", 3))
     End Sub
 
+    <Fact> Public Sub Update_VersionsAndSums()
+        Assert.True(UpdateLogic.IsNewer(UpdateLogic.ParseVersion("v1.10.0"), New Version(1, 9, 9, 0)))
+        Assert.False(UpdateLogic.IsNewer(UpdateLogic.ParseVersion("1.0.0"), New Version(1, 0, 0, 0)))
+        Assert.Null(UpdateLogic.ParseVersion("latest"))
+        Dim h = New String("a"c, 64)
+        Assert.Equal(h, UpdateLogic.HashFromSums("x" & vbCrLf & h.ToUpperInvariant() & "  BandApart-win-x64.zip" & vbCrLf, "BandApart-win-x64.zip"))
+        Assert.Equal("", UpdateLogic.HashFromSums(h & "  Other.zip", "BandApart-win-x64.zip"))
+    End Sub
+
     <Fact> Public Sub Ffmpeg_InfoParsing()
         Dim i = Ffmpeg.ParseInfo("Input #0, mp3" & vbLf & "  Metadata:" & vbLf & "    title           : A: B" & vbLf & "    artist          : Ορφέας" & vbLf & "  Duration: 01:02:03.50, start: 0" & vbLf & "  Stream #0:0: Audio: mp3, 44100 Hz")
         Assert.Equal("A: B", i.Title)

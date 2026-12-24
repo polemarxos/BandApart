@@ -225,7 +225,7 @@ Public Class SettingsDialog
         AddLabel(Lang.T("Χώρος στον δίσκο", "Disk space"), 24, 316, 170, 24, False, 9.5F, True)
         Dim lib_ = songs.Sum(Function(x) SongLibrary.SizeOnDisk(x))
         Dim tools = Directory.GetFiles(Paths.Tools, "*", SearchOption.AllDirectories).Sum(Function(f) New FileInfo(f).Length)
-        AddLabel(Lang.T($"Βιβλιοθήκη: {Fmt.Bytes(lib_)} σε {songs.Count()} τραγούδια", $"Library: {Fmt.Bytes(lib_)} in {songs.Count()} songs") & vbCrLf &
+        AddLabel(Lang.T($"Βιβλιοθήκη: {Fmt.Bytes(lib_)} σε " & If(songs.Count() = 1, "1 τραγούδι", songs.Count() & " τραγούδια"), $"Library: {Fmt.Bytes(lib_)} in " & If(songs.Count() = 1, "1 song", songs.Count() & " songs")) & vbCrLf &
                  Lang.T($"Μοντέλα και εργαλεία: {Fmt.Bytes(tools)}", $"Models and tools: {Fmt.Bytes(tools)}"), 200, 316, 336, 40, True, 9)
         Dim open As New Btn(Lang.T("Άνοιγμα φακέλου", "Open folder"), "folder") With {.Location = New Point(Dip(200), Dip(362))}
         AddHandler open.Click, Sub() Shell_.OpenFolder(Paths.BaseDir)

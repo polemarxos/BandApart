@@ -185,7 +185,10 @@ Public Class MainForm
         AddHandler _open.Click, Sub() PickFiles()
         AddHandler _empty.Click, Sub() PickFiles()
         AddHandler _settings.Click, Sub() ShowSettings()
-        AddHandler _list.SelectedIndexChanged, Sub() SelectSong(TryCast(_list.SelectedItem, Song))
+        AddHandler _list.SelectedIndexChanged, Sub()
+                                                    Dim s = TryCast(_list.SelectedItem, Song)
+                                                    If s IsNot Nothing Then SelectSong(s)
+                                                End Sub
         AddHandler _list.MouseUp, AddressOf ListMenu
         AddHandler _card.CancelClicked, Sub() CancelJob()
         AddHandler _tabMixer.Click, Sub() ShowTab(False)
@@ -294,13 +297,18 @@ Public Class MainForm
         Next
         _timeX = x + Dip(8)
         x = _timeX + Dip(96)
+        ' in a narrow window the karaoke button shows only its icon
+        Dim wide = _bar.Width - x >= Dip(620)
+        _karaoke.Text = If(wide, Lang.T("Καραόκε", "Karaoke"), "")
+        _karaoke.Fit()
+        If Not wide Then _karaoke.Width = Dip(40)
         For Each b In {_loop, _ramp, _click, _karaoke}
             b.Location = New Point(x, cy - b.Height \ 2)
             x = b.Right + Dip(6)
         Next
         ' the three sliders share what is left
         Dim room = _bar.Width - x - Dip(16)
-        Dim w = Math.Clamp((room - Dip(48)) \ 3, Dip(70), Dip(170))
+        Dim w = Math.Clamp((room - Dip(34)) \ 3, Dip(56), Dip(170))
         x = _bar.Width - Dip(16)
         For Each s In {_volume, _pitch, _speed}
             x -= w

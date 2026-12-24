@@ -201,7 +201,7 @@ Public Class MixerView
         End If
         If _cache Is Nothing OrElse _cache.Width <> Width OrElse _cache.Height <> Height Then
             _cache?.Dispose()
-            _cache = New Bitmap(Width, Height, Imaging.PixelFormat.Format32bppPArgb)
+            _cache = New Bitmap(Width, Height, Imaging.PixelFormat.Format32bppRgb)
             _dirty = True
         End If
         If _dirty Then

@@ -120,7 +120,7 @@ Public Module Lyrics
             If _engineLoaded Is Nothing Then
                 _engineLoaded = If(useGpu, "whisper-gpu", "whisper-cpu")
                 RuntimeOptions.LibraryPath = Path.Combine(Paths.Tools, _engineLoaded, "whisper.dll")
-                RuntimeOptions.ForcedRuntimeLibrary = If(useGpu, RuntimeLibrary.Vulkan, RuntimeLibrary.Cpu)
+                RuntimeOptions.RuntimeLibraryOrder = New List(Of RuntimeLibrary) From {If(useGpu, RuntimeLibrary.Vulkan, RuntimeLibrary.Cpu)}
             End If
         End If
         Dim words As New List(Of LyricWord)

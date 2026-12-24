@@ -42,7 +42,7 @@ Public Class Asset
         Dim names As New List(Of String) From {"whisper.dll", "ggml-whisper.dll", "ggml-base-whisper.dll", "ggml-cpu-whisper.dll"}
         If vulkan Then names.Add("ggml-vulkan-whisper.dll")
         For Each n In names
-            d("build/win-x64/" & n) = n
+            d("build/win-x64/" & n) = "runtimes/" & If(vulkan, "vulkan/", "") & "win-x64/" & n
         Next
         Return d
     End Function
@@ -208,7 +208,9 @@ Public Module Downloader
                 Dim star = pair.Key.IndexOf("*"c)
                 Dim e = z.Entries.FirstOrDefault(Function(x) If(star < 0, x.FullName = pair.Key, x.FullName.StartsWith(pair.Key.Substring(0, star)) AndAlso x.FullName.EndsWith(pair.Key.Substring(star + 1))))
                 If e Is Nothing Then Throw New InvalidDataException(pair.Key & " is missing from the download of " & a.Title)
-                e.ExtractToFile(Path.Combine(dir, pair.Value), True)
+                Dim target = Path.Combine(dir, pair.Value)
+                Directory.CreateDirectory(Path.GetDirectoryName(target))
+                e.ExtractToFile(target, True)
             Next
         End Using
         File.WriteAllText(Path.Combine(dir, a.Id & ".ok"), a.Sha256)
