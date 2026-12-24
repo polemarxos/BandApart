@@ -101,6 +101,7 @@ Public Class PlayView
         ElseIf playing Then
             Theme.Border(g, now, Dip(12), Theme.Accent)
             Card(g, now, c.Name, 30, True)
+            If _capo > 0 Then Theme.Text(g, Lang.T("με το καπό ακούγεται ", "with the capo it sounds as ") & Analyzer.Transpose(c.Name, _capo), Theme.F(9), New Rectangle(now.X, now.Bottom - Dip(36), now.Width, Dip(18)), Theme.Dim_, CenterText)
             ' how long it still sounds
             Dim part = Math.Clamp((_pos - c.Start) / Math.Max(0.1, c.Finish - c.Start), 0, 1)
             Dim bar = New Rectangle(now.X + Dip(16), now.Bottom - Dip(14), now.Width - Dip(32), Dip(5))
@@ -198,7 +199,7 @@ Public Class PlayView
         Using light As New SolidBrush(If(Theme.Dark, Color.FromArgb(222, 226, 234), Color.White)), dark As New SolidBrush(Color.FromArgb(28, 32, 42)), hit As New SolidBrush(tone), edge As New Pen(Color.FromArgb(110, 120, 140))
             For i = 0 To n - 1
                 Dim r = New RectangleF(area.X + i * w, y, w, h)
-                g.FillRectangle(If(on_.Contains(i \ 7 * 12 + whites(i Mod 7)), hit, light), r)
+                g.FillRectangle(If(on_.Contains((i \ 7) * 12 + whites(i Mod 7)), hit, light), r)
                 g.DrawRectangle(edge, r.X, r.Y, r.Width, r.Height)
             Next
             For o = 0 To octaves - 1

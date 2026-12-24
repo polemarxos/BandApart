@@ -189,7 +189,7 @@ Public Class MainForm
         _instrument.Add("guitar", Lang.T("Κιθάρα", "Guitar")) : _instrument.Add("piano", Lang.T("Πιάνο", "Piano"))
         _instrument.Value = settings.PlayInstrument
         _instrument.Width = Dip(108)
-        _capo.Width = Dip(150)
+        _capo.Width = Dip(174)
         _countBtn = New Btn("1-2-3-4", "count") With {.Checked = settings.CountIn}
         _keyBtn = New Btn(Lang.T("Ο τόνος μου", "My key"), "vocals")
         _sheetBtn = New Btn(Lang.T("Φύλλο συγχορδιών", "Chord sheet"), "sheet")
@@ -2129,7 +2129,7 @@ Public Class MainForm
 
     Friend Function TestSheet() As SheetDialog
         SetUpPlay()
-        Return New SheetDialog(_song, Analyzer.Shown(_song.Analysis, 0, True), SheetInfo())
+        Return New SheetDialog(_song, Analyzer.Shown(_song.Analysis, CInt(_pitch.Value) - _capoNow, True), SheetInfo())
     End Function
 
     Friend Function TestChords() As String

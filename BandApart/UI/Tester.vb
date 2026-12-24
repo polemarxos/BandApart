@@ -32,7 +32,7 @@ Public Module Tester
                              Say(Asset.Missing({"ffmpeg", "onnxruntime", "directml", spec.AssetId}).Count = 0, "tools downloaded")
                              Dim t = Stopwatch.StartNew()
                              done = Await Job.SeparateAsync(song, spec, Nothing, gpuIndex, Nothing, CancellationToken.None)
-                             Say(done.StemFiles().All(Function(f) New FileInfo(f).Length = CLng(Math.Round(done.Seconds * Pcm.Rate)) * 4), $"separated {done.Seconds:0.0} s in {t.Elapsed.TotalSeconds:0.0} s with {spec.Id} on {gpuIndex}; {done.Analysis.Bpm} BPM, {done.Analysis.Key}, {done.Analysis.Chords.Count} chords: {String.Join(" ", done.Analysis.Chords.Take(16).Select(Function(c) c.Name))}")
+                             Say(done.StemFiles().Where(Function(f) f <> "").All(Function(f) New FileInfo(f).Length = CLng(Math.Round(done.Seconds * Pcm.Rate)) * 4), $"separated {done.Seconds:0.0} s in {t.Elapsed.TotalSeconds:0.0} s with {spec.Id} on {gpuIndex}; {done.Analysis.Bpm} BPM, {done.Analysis.Key}, {done.Analysis.Chords.Count} chords: {String.Join(" ", done.Analysis.Chords.Take(16).Select(Function(c) c.Name))}")
                              Dim voice = opts.FirstOrDefault(Function(o) o.StartsWith("voice:"))
                              If voice IsNot Nothing Then
                                  ' the same song again with clean vocals, and both against the real voice
@@ -143,6 +143,24 @@ Public Module Tester
         Next
     End Sub
 
+    ''' <summary>Looks at the drawn keys: exactly those of the chord have the accent colour.</summary>
+    Private Function KeysAreRight() As Boolean
+        For Each chord In {"C", "G", "Am", "F#m7", "B", "Bb7", "E/G#"}
+            Using b As New Bitmap(840, 400), g = Graphics.FromImage(b)
+                g.Clear(Theme.Panel)
+                PlayView.DrawKeys(g, New Rectangle(0, 0, 840, 400), chord, True)
+                Dim want = Shapes.Piano(chord), n = If(want.Max() >= 24, 21, 14), w = 840 / n, h = Math.Min(400, w * 5.2), y = (400 - h) / 2
+                Dim whites = {0, 2, 4, 5, 7, 9, 11}, seen As New List(Of Integer)
+                For i = 0 To n - 1
+                    If b.GetPixel(CInt((i + 0.5) * w), CInt(y + h * 0.85)).ToArgb() = Theme.Accent.ToArgb() Then seen.Add((i \ 7) * 12 + whites(i Mod 7))
+                    If i < n - 1 AndAlso i Mod 7 <> 2 AndAlso i Mod 7 <> 6 AndAlso b.GetPixel(CInt((i + 1) * w), CInt(y + h * 0.3)).ToArgb() = Theme.Accent.ToArgb() Then seen.Add((i \ 7) * 12 + whites(i Mod 7) + 1)
+                Next
+                If Not seen.OrderBy(Function(k) k).SequenceEqual(want.OrderBy(Function(k) k)) Then Return False
+            End Using
+        Next
+        Return True
+    End Function
+
     ''' <summary>The mashup window with the song and a copy of it that is a little faster on paper.</summary>
     Private Function Pair(songs As List(Of Song)) As MashupDialog
         Dim other As New Song With {.Title = "Second song", .Artist = "Somebody", .Analysis = New SongAnalysis With {.Bpm = 126, .Key = "D", .Beats = Enumerable.Range(0, 60).Select(Function(i) i * 0.476).ToList()}}
@@ -222,6 +240,7 @@ Public Module Tester
                                  f.Size = big
                              End If
                          End Sub
+            Say(KeysAreRight(), "piano pictures show the notes of the chord")
             Dim page = f.TestPlayPage()
             Say(page Is Nothing, "play page: parts, loop, rename, instruments: " & If(page, "works"))
             If Asset.Missing({ModelSpec.LeadBacking.AssetId, ModelSpec.DrumPieces.AssetId}).Count = 0 Then

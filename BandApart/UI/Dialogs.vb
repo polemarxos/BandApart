@@ -409,7 +409,7 @@ Public Class ExportDialog
                         Lang.T("Βίντεο MP4 με τους στίχους να χρωματίζονται την ώρα που τραγουδιούνται. Παίζει και σε τηλεόραση.", "An MP4 video whose lyrics are coloured while they are sung. It also plays on a TV.")),
                         If(k = 1, If(_song.Has(Stems.Backing), Lang.T("Όλα τα όργανα και οι δεύτερες φωνές, χωρίς την κύρια φωνή, σε ένα αρχείο.", "All instruments and the backing vocals, without the lead vocals, in one file."), Lang.T("Όλα τα όργανα χωρίς τη φωνή, σε ένα αρχείο.", "All instruments without the vocals, in one file.")),
                         Lang.T("Ό,τι ακούς τώρα στον μίκτη: εντάσεις, σίγαση, solo και αριστερά/δεξιά.", "What you hear in the mixer now: volumes, mute, solo and left/right.")))
-        _formatLabel.Visible = k < 3 : _format.Visible = k < 3
+        _formatLabel.Text = If(k = 3, Lang.T("Εικόνα", "Picture"), Lang.T("Μορφή", "Format")) : _format.Visible = k < 3
         _size.Visible = k = 3 : _voice.Visible = k = 3 : _voiceLabel.Visible = k = 3
         _go.Enabled = If(k = 0, _stems.Any(Function(b) b.Checked), k <> 3 OrElse _song.Lyrics.Count > 0)
     End Sub
