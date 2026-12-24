@@ -100,7 +100,7 @@ Public Class PlayView
             Theme.Text(g, _count.ToString(), Theme.F(64, True), now, Theme.Accent, CenterText)
         ElseIf playing Then
             Theme.Border(g, now, Dip(12), Theme.Accent)
-            Card(g, now, c.Name, 30, True)
+            Card(g, New Rectangle(now.X, now.Y, now.Width, now.Height - If(_capo > 0, Dip(10), 0)), c.Name, 30, True)
             If _capo > 0 Then Theme.Text(g, Lang.T("με το καπό ακούγεται ", "with the capo it sounds as ") & Analyzer.Transpose(c.Name, _capo), Theme.F(9), New Rectangle(now.X, now.Bottom - Dip(36), now.Width, Dip(18)), Theme.Dim_, CenterText)
             ' how long it still sounds
             Dim part = Math.Clamp((_pos - c.Start) / Math.Max(0.1, c.Finish - c.Start), 0, 1)
