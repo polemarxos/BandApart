@@ -34,11 +34,11 @@ Public NotInheritable Class Player
         Public Function Read(buffer() As Byte, offset As Integer, count As Integer) As Integer Implements IWaveProvider.Read
             Dim frames = count \ 4
             If _floats.Length < frames * 2 Then _floats = New Single(frames * 2 - 1) {}
-            Dim start = _engine.Position
+            Dim start = _engine.Position, waiting = _engine.Counting > 0        ' during the count the song stands still
             Dim n = _engine.Read(_floats, frames)
             If n < frames Then Finished = True
             SyncLock _marks
-                _marks.Enqueue(New Mark With {.OutFrame = _sent, .SongFrame = start, .Speed = _engine.Speed})
+                _marks.Enqueue(New Mark With {.OutFrame = _sent, .SongFrame = start, .Speed = If(waiting, 0, _engine.Speed)})
             End SyncLock
             _sent += n
             For i = 0 To n * 2 - 1

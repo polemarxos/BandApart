@@ -52,13 +52,13 @@ Public NotInheritable Class SongEditor
 
     Public ReadOnly Property IsChanged As Boolean
         Get
-            Return Song.Files.Count > Stems.Count OrElse Song.Files.Where(Function(f, i) f <> Stems.Ids(i) & ".pcm").Any()
+            Return Not Song.Files.SequenceEqual(Song.Originals())
         End Get
     End Property
 
     ''' <summary>Removes the versions that nothing points to any more. The originals stay.</summary>
     Public Sub CleanUp()
-        Dim keep = Song.Files.Concat(Stems.Ids.Take(Stems.Count).Select(Function(i) i & ".pcm")).ToHashSet(StringComparer.OrdinalIgnoreCase)
+        Dim keep = Song.Files.Concat(Song.Originals()).ToHashSet(StringComparer.OrdinalIgnoreCase)
         For Each s In _undo.Concat(_redo) : keep.UnionWith(s.Files) : Next
         For Each f In Directory.GetFiles(Song.Folder).Where(Function(n) n.EndsWith(".pcm") OrElse n.EndsWith(".pcm.peaks"))
             Dim name = Path.GetFileName(f)
@@ -100,7 +100,7 @@ Public NotInheritable Class SongEditor
 
     ''' <summary>All tracks as they came out of the separation. Can be undone. Tempo, chords and lyrics are not touched.</summary>
     Public Sub Revert(name As String)
-        Commit(name, Sub() Song.Files = Stems.Ids.Take(Stems.Count).Select(Function(i) i & ".pcm").ToList())
+        Commit(name, Sub() Song.Files = Song.Originals())
     End Sub
 
     ''' <summary>Puts one chord on each of the given parts of the song; an empty name leaves them without a chord.</summary>
@@ -135,7 +135,7 @@ Public NotInheritable Class SongEditor
         Dim before = Take(name)
         Try
             change()
-            Song.Seconds = Song.Files.Max(Function(f) New FileInfo(Path.Combine(Song.Folder, f)).Length \ 4) / CDbl(Pcm.Rate)
+            Song.Seconds = Song.Rows().Max(Function(k) Length(k)) / CDbl(Pcm.Rate)
             If Song.Seconds < 0.5 Then Throw New InvalidOperationException(Lang.T("Δεν μπορεί να σβηστεί ολόκληρο το τραγούδι.", "The whole song cannot be deleted."))
             Song.Save()
         Catch
@@ -160,7 +160,7 @@ Public NotInheritable Class SongEditor
     End Function
 
     Private Function CoversAll(tracks As IEnumerable(Of Integer)) As Boolean
-        Return tracks.Distinct().Count() = Song.Files.Count
+        Return tracks.Distinct().Count() = Song.Rows().Count
     End Function
 
     ' ---------- raw audio ----------
@@ -282,9 +282,11 @@ Public NotInheritable Class SongEditor
     ''' The tracks a paste goes to, one for each copied track. It starts at the clicked track; first = -1, all tracks, or
     ''' too little room below: every copied track goes back to its own.
     ''' </summary>
-    Public Shared Function PasteTargets(clips As List(Of Integer), first As Integer, tracks As Integer) As List(Of Integer)
-        If first < 0 OrElse clips.Count >= Stems.Count OrElse first + clips.Count > tracks Then Return clips.ToList()
-        Return Enumerable.Range(first, clips.Count).ToList()
+    Public Shared Function PasteTargets(clips As List(Of Integer), first As Integer, rows As List(Of Integer)) As List(Of Integer)
+        Dim row = rows.IndexOf(first)
+        If row >= 0 AndAlso clips.Count < Stems.Count AndAlso row + clips.Count <= rows.Count Then Return rows.Skip(row).Take(clips.Count).ToList()
+        ' copied from a song with split vocals or drums into one without them: -1 = there is no place for it
+        Return clips.Select(Function(k) If(k = Stems.Recording OrElse rows.Contains(k), k, -1)).ToList()
     End Function
 
     ''' <summary>
@@ -295,12 +297,13 @@ Public NotInheritable Class SongEditor
         Dim clips = ClipTracks()
         Dim frames = ClipLength()
         If frames = 0 Then Throw New InvalidOperationException(Lang.T("Δεν έχει αντιγραφεί τίποτα.", "Nothing has been copied."))
-        Dim targets = PasteTargets(clips, first, Song.Files.Count)
+        Dim targets = PasteTargets(clips, first, Song.Rows())
         Commit(name,
             Sub()
                 For i = 0 To clips.Count - 1
                     Dim k = targets(i)
-                    If k >= Song.Files.Count Then AddRecordingTrack()
+                    If k < 0 Then Continue For
+                    If Not Song.Has(k) Then AddRecordingTrack()
                     Dim total = Length(k)
                     Dim target = NewFile(k)
                     Using src = OpenRead(Song.TrackFile(k)), clip = OpenRead(Path.Combine(ClipFolder, Stems.Ids(clips(i)) & ".clip")), dst As New FileStream(target, FileMode.CreateNew)
@@ -317,7 +320,7 @@ Public NotInheritable Class SongEditor
                     TimeMap.Insert(Song, at / Pcm.Rate, frames / CDbl(Pcm.Rate))
                 End If
             End Sub)
-        Return targets
+        Return targets.Where(Function(k) k >= 0).ToList()
     End Function
 
     ''' <summary>Dips the sound for 5 ms around a joint, so that it does not click.</summary>
@@ -420,13 +423,35 @@ Public NotInheritable Class SongEditor
         Return report
     End Function
 
+    ''' <summary>Puts the files of Job.SplitTrack in the place of the track they came from.</summary>
+    Public Sub ApplySplit(kinds As Integer(), made As String(), name As String)
+        Commit(name,
+            Sub()
+                For i = 0 To kinds.Length - 1
+                    Dim target = NewFile(kinds(i))
+                    File.Move(made(i), target)
+                    Song.Files(kinds(i)) = Path.GetFileName(target)
+                    If i = 0 Then Continue For
+                    ' the new tracks sound like the whole did in the mixer
+                    Song.Mix.Volume(kinds(i)) = Song.Mix.Volume(kinds(0))
+                    Song.Mix.Pan(kinds(i)) = Song.Mix.Pan(kinds(0))
+                    Song.Mix.Mute(kinds(i)) = Song.Mix.Mute(kinds(0))
+                    Song.Mix.Solo(kinds(i)) = Song.Mix.Solo(kinds(0))
+                Next
+            End Sub)
+    End Sub
+
+    Public Sub SetParts(parts As List(Of SongPart), name As String)
+        Commit(name, Sub() Song.Analysis.Parts = parts)
+    End Sub
+
     ' ---------- recording ----------
 
     Private Sub AddRecordingTrack()
-        If Song.Files.Count > Stems.Count Then Return
-        Dim target = NewFile(Stems.Count)
+        If Song.Has(Stems.Recording) Then Return
+        Dim target = NewFile(Stems.Recording)
         File.WriteAllBytes(target, New Byte(3) {})
-        Song.Files.Add(Path.GetFileName(target))
+        Song.Files(Stems.Recording) = Path.GetFileName(target)
     End Sub
 
     ''' <summary>Puts a recording at its place in the recording track; an earlier take in the same place is replaced.</summary>
@@ -444,7 +469,7 @@ Public NotInheritable Class SongEditor
             Sub()
                 AddRecordingTrack()
                 Dim start = Math.Max(0, at)
-                Rebuild(Stems.Count, start, start + l.Length, l, r, ct)
+                Rebuild(Stems.Recording, start, start + l.Length, l, r, ct)
             End Sub)
     End Sub
 End Class
@@ -457,6 +482,8 @@ Public Module TimeMap
         song.Analysis.Beats = song.Analysis.Beats.Where(Function(t) t < a OrElse t >= b).Select(map).ToList()
         For Each c In song.Analysis.Chords : c.Start = map(c.Start) : c.Finish = map(c.Finish) : Next
         song.Analysis.Chords.RemoveAll(Function(c) c.Finish - c.Start < 0.05)
+        For Each p In song.Analysis.Parts : p.Start = map(p.Start) : p.Finish = map(p.Finish) : Next
+        song.Analysis.Parts.RemoveAll(Function(p) p.Finish - p.Start < 0.5)
         For Each l In song.Lyrics
             l.Words.RemoveAll(Function(w) (w.Start + w.Finish) / 2 >= a AndAlso (w.Start + w.Finish) / 2 < b)
         Next
@@ -473,6 +500,7 @@ Public Module TimeMap
             c.Finish = If(c.Start < at AndAlso c.Finish > at, at, map(c.Finish))
             c.Start = s
         Next
+        For Each p In song.Analysis.Parts : p.Start = map(p.Start) : p.Finish = map(p.Finish) : Next
         MapLyrics(song, map)
     End Sub
 

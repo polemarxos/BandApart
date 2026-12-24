@@ -54,6 +54,7 @@ Public Module Tester
                                  Await Exporter.WriteAsync(done, m, 1, 0, f, target, "test", Nothing, CancellationToken.None)
                                  Say(New FileInfo(target).Length > 100000, "export " & f)
                              Next
+                             If opts.Contains("split") Then Await Downloader.EnsureAsync({ModelSpec.LeadBacking.AssetId, ModelSpec.DrumPieces.AssetId}, Nothing, CancellationToken.None)
                              If opts.Contains("clean") Then Await Downloader.EnsureAsync({ModelSpec.VocalsOnly.AssetId}, Nothing, CancellationToken.None)
                              If Not opts.Contains("nolyrics") Then
                                  Await Downloader.EnsureAsync(Lyrics.Needs(False), Nothing, CancellationToken.None)
@@ -61,6 +62,7 @@ Public Module Tester
                                  done.Save()
                                  Say(done.Lyrics.Count > 0, "lyrics: " & String.Join(" / ", done.Lyrics.Select(Function(l) l.Text())))
                              End If
+                             If Not opts.Contains("nowindows") Then Await Extras(done)
                          End Function).GetAwaiter().GetResult()
             End If
         Catch ex As Exception
@@ -141,6 +143,39 @@ Public Module Tester
         Next
     End Sub
 
+    ''' <summary>The mashup window with the song and a copy of it that is a little faster on paper.</summary>
+    Private Function Pair(songs As List(Of Song)) As MashupDialog
+        Dim other As New Song With {.Title = "Second song", .Artist = "Somebody", .Analysis = New SongAnalysis With {.Bpm = 126, .Key = "D", .Beats = Enumerable.Range(0, 60).Select(Function(i) i * 0.476).ToList()}}
+        Return New MashupDialog(songs.Take(1).Append(other).ToList(), songs(0))
+    End Function
+
+    ''' <summary>A real mashup of the song with a copy of itself, and a real video.</summary>
+    Private Async Function Extras(song As Song) As Task
+        Dim copy = Path.Combine(Paths.Library, "copy")
+        Directory.CreateDirectory(copy)
+        For Each f In Directory.GetFiles(song.Folder) : File.Copy(f, Path.Combine(copy, Path.GetFileName(f)), True) : Next
+        Dim second = SongLibrary.LoadAll().First(Function(s) s.Folder = copy)
+        second.Analysis.Key = Analyzer.Transpose(second.Analysis.Key, 2)
+        Dim plan = Mashup.Plan(song.Analysis, second.Analysis, 0)
+        Dim t = Stopwatch.StartNew()
+        Dim made = Mashup.Create(song, second, plan, Nothing, CancellationToken.None)
+        Say(made.IsComplete() AndAlso plan.Semitones = 2 AndAlso Math.Abs(plan.Speed - 1) < 0.01, $"mashup in {t.Elapsed.TotalSeconds:0.0} s, voice +{plan.Semitones}")
+        Directory.Delete(made.Folder, True)
+        Directory.Delete(copy, True)
+        If song.Lyrics.Count = 0 Then song.Lyrics.Add(LyricLine.FromText(4, 7, "Δοκιμή στίχων καραόκε")) : song.Lyrics.Add(LyricLine.FromText(7.5, 9, "και δεύτερη γραμμή"))
+        Dim video = Path.Combine(_out, "karaoke.mp4"), m As New MixState
+        m.Volume(0) = 0
+        t.Restart()
+        Await KaraokeVideo.WriteAsync(song, m, 1, 0, 720, video, "test", Nothing, CancellationToken.None)
+        Dim info = Await Ffmpeg.RunAsync({"-i", video}, CancellationToken.None, True)
+        Dim seconds = Ffmpeg.ParseInfo(info).Seconds
+        Say(info.Contains("h264") AndAlso info.Contains("aac") AndAlso info.Contains("1280x720") AndAlso Math.Abs(seconds - song.Seconds) < 0.3, $"karaoke video: {seconds:0.0} s in {t.Elapsed.TotalSeconds:0} s, {New FileInfo(video).Length \ 1024} KB")
+        Dim l = song.Lyrics(0)
+        For Each at In {(0.5, "start"), ((l.Start + l.Finish) / 2, "sung")}
+            Await Ffmpeg.RunAsync({"-y", "-v", "error", "-ss", at.Item1.ToString("0.00", Globalization.CultureInfo.InvariantCulture), "-i", video, "-frames:v", "1", Path.Combine(_out, "video-" & at.Item2 & ".png")}, CancellationToken.None)
+        Next
+    End Function
+
     Private Sub Windows(tag As String)
         Dim settings As New AppSettings With {.WindowW = Dip(1280), .WindowH = Dip(800)}
         Using f As New MainForm(settings)
@@ -176,6 +211,33 @@ Public Module Tester
             While Not oldSong.IsCompleted AndAlso oldClock.Elapsed.TotalSeconds < 60 : Wait(50) : End While
             Dim oldWrong = If(oldSong.IsCompletedSuccessfully, oldSong.Result, If(oldSong.IsFaulted, oldSong.Exception.ToString(), "it did not finish"))
             Say(oldWrong Is Nothing, "a song from an older version gets the new chords: " & If(oldWrong, "works"))
+            Dim shots = 0
+            f.TestShot = Sub()
+                             shots += 1
+                             Shot(f, tag & "-16-play-" & If(shots = 1, "guitar", "piano"))
+                             If shots = 1 Then
+                                 Dim big = f.Size
+                                 f.Size = f.MinimumSize
+                                 Shot(f, tag & "-16-play-small")
+                                 f.Size = big
+                             End If
+                         End Sub
+            Dim page = f.TestPlayPage()
+            Say(page Is Nothing, "play page: parts, loop, rename, instruments: " & If(page, "works"))
+            If Asset.Missing({ModelSpec.LeadBacking.AssetId, ModelSpec.DrumPieces.AssetId}).Count = 0 Then
+                f.TestShot = Sub()
+                                 Shot(f, tag & "-17-split")
+                                 Dim big = f.Size
+                                 f.Size = f.MinimumSize
+                                 Shot(f, tag & "-17-split-small")
+                                 f.Size = big
+                             End Sub
+                Dim splits = f.TestSplits()
+                Dim splitClock = Stopwatch.StartNew()
+                While Not splits.IsCompleted AndAlso splitClock.Elapsed.TotalMinutes < 12 : Wait(100) : End While
+                Dim splitWrong = If(splits.IsCompletedSuccessfully, splits.Result, If(splits.IsFaulted, splits.Exception.ToString(), "it did not finish"))
+                Say(splitWrong Is Nothing, $"lead/backing vocals and drum pieces in {splitClock.Elapsed.TotalSeconds:0} s: " & If(splitWrong, "works"))
+            End If
             f.TestSelect(0, 1, 1)
             f.TestShot = Sub() Shot(f, tag & "-13-paste")
             Dim paste = f.TestPaste()
@@ -207,10 +269,22 @@ Public Module Tester
             End If
             Dim song = songs(0)
             For Each d In {(DirectCast(New SettingsDialog(settings, songs), Form), "4-settings"), (New ExportDialog(song, song.Mix, 0.8, 2, settings), "5-export"),
-                           (New LyricsEditor(Lyrics.ToLrc(song.Lyrics, "", "")), "6-edit"), (New RenameDialog(song), "7-rename"), (New ChordDialog("F#m7b5/C", "G", 3), "15-chord"),
+                           (New LyricsEditor(Lyrics.ToLrc(song.Lyrics, "", "")), "6-edit"), (New RenameDialog(song), "7-rename"), (New ChordDialog("F#m7b5/C", "G", 3), "15-chord"), (New ExportDialog(song, song.Mix, 0.8, 2, settings, 3), "18-video"),
+                           (New KeyDialog(song, settings), "19-key"), (f.TestSheet(), "20-sheet"), (Pair(songs), "21-mashup"),
                            (New EffectDialog(Effect.ById("eq"), song, New Selection With {.From = 0, .UpTo = 44100, .Tracks = New List(Of Integer) From {0}}), "10-eq"), (New EffectDialog(Effect.ById("noise"), song, New Selection With {.From = 0, .UpTo = 44100, .Tracks = New List(Of Integer) From {0}}), "11-noise")}
                 Using d.Item1
                     d.Item1.Show(f)
+                    Dim key = TryCast(d.Item1, KeyDialog)
+                    If key IsNot Nothing Then
+                        Dim measured = key.MeasureSong()
+                        While Not measured.IsCompleted : Wait(50) : End While
+                        Say(measured.IsCompletedSuccessfully, "range of the voice measured")
+                    End If
+                    Dim sheet = TryCast(d.Item1, SheetDialog)
+                    If sheet IsNot Nothing Then
+                        sheet.Save(Path.Combine(_out, tag & "-sheet.pdf"))
+                        sheet.Save(Path.Combine(_out, tag & "-sheet.txt"))
+                    End If
                     Shot(d.Item1, tag & "-" & d.Item2)
                 End Using
             Next

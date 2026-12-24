@@ -306,8 +306,11 @@ Public Class ExportDialog
 
     Private ReadOnly _song As Song, _state As MixState, _speed As Double, _semi As Double
     Private ReadOnly _set As AppSettings
-    Private ReadOnly _mode(2) As Btn
+    Private ReadOnly _mode(3) As Btn
+    Private ReadOnly _rows As List(Of Integer)
     Private ReadOnly _stems() As Btn
+    Private ReadOnly _size As New Choice, _voice As New Choice
+    Private ReadOnly _formatLabel As Label, _voiceLabel As Label
     Private ReadOnly _format As New Choice
     Private ReadOnly _tempo As New Btn("", "check")
     Private ReadOnly _folder As Label, _status As Label, _what As Label
@@ -317,27 +320,28 @@ Public Class ExportDialog
     Private _kind As Integer
     Private _closeAfter As Boolean
 
-    Public Sub New(song As Song, state As MixState, speed As Double, semitones As Double, settings As AppSettings)
-        MyBase.New(Lang.T("Εξαγωγή", "Export"), 580, 430)
-        _stems = New Btn(song.Files.Count - 1) {}
+    Public Sub New(song As Song, state As MixState, speed As Double, semitones As Double, settings As AppSettings, Optional kind As Integer = 0)
+        MyBase.New(Lang.T("Εξαγωγή", "Export"), 660, 478)
+        _rows = song.Rows()
+        _stems = New Btn(_rows.Count - 1) {}
         _song = song : _state = state.Copy() : _speed = speed : _semi = semitones : _set = settings
-        AddLabel(song.Display(), 24, 18, 532, 26, False, 12, True).AutoEllipsis = True
-        Dim names = {Lang.T("Χωριστά όργανα", "Separate stems"), Lang.T("Καραόκε", "Karaoke"), Lang.T("Το μιξ μου", "My mix")}
+        AddLabel(song.Display(), 24, 18, 612, 26, False, 12, True).AutoEllipsis = True
+        Dim names = {Lang.T("Χωριστά όργανα", "Separate stems"), Lang.T("Καραόκε", "Karaoke"), Lang.T("Το μιξ μου", "My mix"), Lang.T("Βίντεο καραόκε", "Karaoke video")}
         Dim x = Dip(24)
-        For i = 0 To 2
+        For i = 0 To 3
             Dim k = i
-            _mode(i) = New Btn(names(i), {"mixer", "vocals", "volume"}(i)) With {.Location = New Point(x, Dip(56))}
+            _mode(i) = New Btn(names(i), {"mixer", "vocals", "volume", "video"}(i)) With {.Location = New Point(x, Dip(56))}
             AddHandler _mode(i).Click, Sub() SetKind(k)
             Body.Controls.Add(_mode(i))
             x = _mode(i).Right + Dip(8)
         Next
-        _what = AddLabel("", 24, 104, 532, 40, True)
+        _what = AddLabel("", 24, 104, 612, 44, True)
         x = Dip(24)
         Dim y = Dip(108)
         For i = 0 To _stems.Length - 1
             Dim k = i
-            _stems(i) = New Btn(Stems.Name(i), Stems.Ids(i)) With {.Checked = True}
-            If x + _stems(i).Width > Dip(556) Then x = Dip(24) : y += Dip(42)
+            _stems(i) = New Btn(song.TrackName(_rows(i)), Stems.Ids(_rows(i))) With {.Checked = True}
+            If x + _stems(i).Width > Dip(636) Then x = Dip(24) : y += Dip(42)
             _stems(i).Location = New Point(x, y)
             x = _stems(i).Right + Dip(8)
             AddHandler _stems(i).Click, Sub()
@@ -346,32 +350,41 @@ Public Class ExportDialog
                                         End Sub
             Body.Controls.Add(_stems(i))
         Next
-        AddLabel(Lang.T("Μορφή", "Format"), 24, 213, 90, 24, False, 9.5F, True)
+        _formatLabel = AddLabel(Lang.T("Μορφή", "Format"), 24, 261, 90, 24, False, 9.5F, True)
         _format.Add("mp3", "MP3 320 kbps") : _format.Add("flac", Lang.T("FLAC (χωρίς απώλειες)", "FLAC (lossless)")) : _format.Add("wav", "WAV")
         _format.Value = settings.ExportFormat
-        _format.Bounds = New Rectangle(Dip(120), Dip(206), Dip(220), Dip(36))
+        _format.Bounds = New Rectangle(Dip(120), Dip(254), Dip(220), Dip(36))
         Body.Controls.Add(_format)
+        _size.Add("720", Lang.T("1280 × 720 (γρήγορο)", "1280 × 720 (fast)")) : _size.Add("1080", "1920 × 1080")
+        _size.Value = "720"
+        _size.Bounds = New Rectangle(Dip(120), Dip(162), Dip(240), Dip(36))
+        _voiceLabel = AddLabel(Lang.T("Φωνή", "Vocals"), 24, 215, 90, 24, False, 9.5F, True)
+        _voice.Add("none", Lang.T("Χωρίς φωνή", "None")) : _voice.Add("quiet", Lang.T("Σιγανή, για οδηγός", "Quiet, as a guide")) : _voice.Add("full", Lang.T("Κανονική", "Normal"))
+        _voice.Value = "none"
+        _voice.Bounds = New Rectangle(Dip(120), Dip(208), Dip(240), Dip(36))
+        Body.Controls.Add(_size)
+        Body.Controls.Add(_voice)
         Dim changed = Math.Abs(speed - 1) > 0.001 OrElse Math.Abs(semitones) > 0.001
         _tempo.Text = Lang.T("Με την ταχύτητα και τον τόνο που έχω τώρα", "With my current speed and pitch")
         _tempo.IconName = Nothing
         _tempo.Fit()
-        _tempo.Location = New Point(Dip(120), Dip(294))
+        _tempo.Location = New Point(Dip(120), Dip(342))
         _tempo.Visible = changed
         AddHandler _tempo.Click, Sub() _tempo.Checked = Not _tempo.Checked
         Body.Controls.Add(_tempo)
-        AddLabel(Lang.T("Φάκελος", "Folder"), 24, 257, 90, 24, False, 9.5F, True)
-        _folder = AddLabel("", 120, 257, 320, 24, True)
+        AddLabel(Lang.T("Φάκελος", "Folder"), 24, 305, 90, 24, False, 9.5F, True)
+        _folder = AddLabel("", 120, 305, 400, 24, True)
         _folder.AutoEllipsis = True
-        Dim browse As New Btn(Lang.T("Αλλαγή", "Change"), "folder") With {.Location = New Point(0, Dip(250))}
-        browse.Left = Dip(556) - browse.Width
+        Dim browse As New Btn(Lang.T("Αλλαγή", "Change"), "folder") With {.Location = New Point(0, Dip(298))}
+        browse.Left = Dip(636) - browse.Width
         _folder.Width = browse.Left - Dip(130)
         AddHandler browse.Click, AddressOf PickFolder
         Body.Controls.Add(browse)
-        _status = AddLabel("", 24, 334, 532, 20, True, 9)
+        _status = AddLabel("", 24, 382, 612, 20, True, 9)
         _status.AutoEllipsis = True
         AddHandler Body.Paint, Sub(s, e)
                                    If _cts Is Nothing Then Return
-                                   Dim r = New Rectangle(Dip(24), Dip(357), Dip(532), Dip(6))
+                                   Dim r = New Rectangle(Dip(24), Dip(405), Dip(612), Dip(6))
                                    Theme.Fill(e.Graphics, r, Dip(3), Theme.Hover)
                                    Theme.Fill(e.Graphics, New Rectangle(r.X, r.Y, CInt(r.Width * _fraction), r.Height), Dip(3), Theme.Accent)
                                End Sub
@@ -383,18 +396,22 @@ Public Class ExportDialog
         Dim f = settings.ExportFolder
         If f = "" OrElse Not Directory.Exists(f) Then f = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "BandApart")
         _folder.Text = f
-        SetKind(0)
+        SetKind(kind)
     End Sub
 
     Private Sub SetKind(k As Integer)
         If _cts IsNot Nothing Then Return
         _kind = k
-        For i = 0 To 2 : _mode(i).Checked = (i = k) : Next
+        For i = 0 To 3 : _mode(i).Checked = (i = k) : Next
         For Each b In _stems : b.Visible = (k = 0) : Next
         _what.Visible = k > 0
-        _what.Text = If(k = 1, Lang.T("Όλα τα όργανα χωρίς τη φωνή, σε ένα αρχείο.", "All instruments without the vocals, in one file."),
-                        Lang.T("Ό,τι ακούς τώρα στον μίκτη: εντάσεις, σίγαση, solo και αριστερά/δεξιά.", "What you hear in the mixer now: volumes, mute, solo and left/right."))
-        _go.Enabled = k <> 0 OrElse _stems.Any(Function(b) b.Checked)
+        _what.Text = If(k = 3, If(_song.Lyrics.Count = 0, Lang.T("Χρειάζονται πρώτα στίχοι: καρτέλα «Στίχοι» › «Δημιουργία στίχων».", "It needs lyrics first: ""Lyrics"" tab › ""Create lyrics""."),
+                        Lang.T("Βίντεο MP4 με τους στίχους να χρωματίζονται την ώρα που τραγουδιούνται. Παίζει και σε τηλεόραση.", "An MP4 video whose lyrics are coloured while they are sung. It also plays on a TV.")),
+                        If(k = 1, If(_song.Has(Stems.Backing), Lang.T("Όλα τα όργανα και οι δεύτερες φωνές, χωρίς την κύρια φωνή, σε ένα αρχείο.", "All instruments and the backing vocals, without the lead vocals, in one file."), Lang.T("Όλα τα όργανα χωρίς τη φωνή, σε ένα αρχείο.", "All instruments without the vocals, in one file.")),
+                        Lang.T("Ό,τι ακούς τώρα στον μίκτη: εντάσεις, σίγαση, solo και αριστερά/δεξιά.", "What you hear in the mixer now: volumes, mute, solo and left/right.")))
+        _formatLabel.Visible = k < 3 : _format.Visible = k < 3
+        _size.Visible = k = 3 : _voice.Visible = k = 3 : _voiceLabel.Visible = k = 3
+        _go.Enabled = If(k = 0, _stems.Any(Function(b) b.Checked), k <> 3 OrElse _song.Lyrics.Count > 0)
     End Sub
 
     Private Sub PickFolder(sender As Object, e As EventArgs)
@@ -413,13 +430,19 @@ Public Class ExportDialog
         If _kind = 0 Then
             folder = Path.Combine(folder, base)
             For i = 0 To _stems.Length - 1
-                If _stems(i).Checked Then jobs.Add(Tuple.Create(Stems.Name(i), Exporter.OnlyStem(i), _song.Title & " – " & Stems.Name(i)))
+                If _stems(i).Checked Then jobs.Add(Tuple.Create(_song.TrackName(_rows(i)), Exporter.OnlyStem(_rows(i)), _song.Title & " – " & _song.TrackName(_rows(i))))
             Next
         ElseIf _kind = 1 Then
             Dim m As New MixState
             m.Mute(0) = True
-            m.Mute(Stems.Count) = True      ' without the user's own recording
+            m.Mute(Stems.Recording) = True      ' without the user's own recording
             jobs.Add(Tuple.Create(base & " (" & Lang.T("καραόκε", "karaoke") & ")", m, _song.Title & " (" & Lang.T("καραόκε", "karaoke") & ")"))
+        ElseIf _kind = 3 Then
+            Dim m As New MixState
+            m.Volume(0) = If(_voice.Value = "none", 0F, If(_voice.Value = "quiet", 0.2F, 1.0F))
+            m.Mute(Stems.Recording) = True
+            jobs.Add(Tuple.Create(base & " (" & Lang.T("βίντεο καραόκε", "karaoke video") & ")", m, _song.Title & " (" & Lang.T("καραόκε", "karaoke") & ")"))
+            fmtName = "mp4"
         Else
             jobs.Add(Tuple.Create(base & " (mix)", _state, _song.Title & " (mix)"))
         End If
@@ -439,16 +462,20 @@ Public Class ExportDialog
                 Dim report As IProgress(Of Double) = New Progress(Of Double)(Sub(v)
                                                                                  If _cts Is Nothing Then Return
                                                                                  _fraction = (n + v) / jobs.Count
-                                                                                 Body.Invalidate(New Rectangle(0, Dip(355), Body.Width, Dip(12)))
+                                                                                 Body.Invalidate(New Rectangle(0, Dip(403), Body.Width, Dip(12)))
                                                                              End Sub)
                 Dim shown = -1
-                Await Exporter.WriteAsync(_song, jobs(i).Item2, speed, semi, fmtName, last, jobs(i).Item3,
-                                          Sub(v)
-                                              Dim p = CInt(v * 100)
-                                              If p <> shown Then shown = p : report.Report(v)
-                                          End Sub, _cts.Token)
+                Dim tell = Sub(v As Double)
+                               Dim p = CInt(v * 100)
+                               If p <> shown Then shown = p : report.Report(v)
+                           End Sub
+                If _kind = 3 Then
+                    Await KaraokeVideo.WriteAsync(_song, jobs(i).Item2, speed, semi, If(_size.Value = "1080", 1080, 720), last, jobs(i).Item3, tell, _cts.Token)
+                Else
+                    Await Exporter.WriteAsync(_song, jobs(i).Item2, speed, semi, fmtName, last, jobs(i).Item3, tell, _cts.Token)
+                End If
             Next
-            _set.ExportFormat = fmtName
+            If _kind < 3 Then _set.ExportFormat = fmtName
             _set.ExportFolder = _folder.Text
             _set.Save()
             Done(Lang.T("Έτοιμο: ", "Done: ") & folder)

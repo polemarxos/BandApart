@@ -93,6 +93,12 @@ Public Class AppSettings
     Public Property CleanBig As Boolean = False        ' and with the big model
     Public Property Device As String = "auto"          ' auto, cpu, gpu:<name>
     Public Property FullChords As Boolean = False      ' Am7/G instead of Am
+    Public Property PlayInstrument As String = "guitar"
+    Public Property PlayCapo As String = "auto"
+    Public Property CountIn As Boolean = False
+    ''' <summary>The user's own voice as MIDI numbers, 0 = not known.</summary>
+    Public Property SingerLow As Double
+    Public Property SingerHigh As Double
     Public Property LyricsLanguage As String = "auto"
     Public Property Volume As Single = 0.9F
     Public Property ExportFormat As String = "mp3"

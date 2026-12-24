@@ -31,7 +31,7 @@ Public NotInheritable Class Separator
         If spec Is ModelSpec.VocalsBig Then modelPath = MapFor(modelPath)
         If OnGpu Then
             Try
-                If spec Is ModelSpec.VocalsBig Then
+                If spec.WholeOnGpu Then
                     ' made to run on the graphics card as a whole: first ask for exactly that
                     Try
                         _session = Open(modelPath, gpuIndex, True)
@@ -129,7 +129,12 @@ Public NotInheritable Class Separator
                     Dim silent = IsSilent(left) AndAlso IsSilent(right)
                     Dim out As Single()() = Nothing
                     If Not silent Then
-                        out = If(Spec Is ModelSpec.VocalsOnly, RunVocals(left, right, ct), If(Spec Is ModelSpec.VocalsBig, RunBig(left, right, ct), If(Spec.Spectral, RunSpectral(left, right, ct), RunWave(left, right, mean, std, ct))))
+                        Select Case Spec.Id
+                            Case "vocals", "kara" : out = RunVocals(left, right, ct)
+                            Case "vocals-big" : out = RunBig(left, right, ct)
+                            Case "drums" : out = RunDrums(left, right, ct)
+                            Case Else : out = If(Spec.Spectral, RunSpectral(left, right, ct), RunWave(left, right, mean, std, ct))
+                        End Select
                         If OnGpu AndAlso HasBadNumbers(out) Then Throw New GpuFailedException("The graphics card returned invalid numbers.", Nothing)
                     End If
                     Dim outCopy = out
@@ -248,26 +253,26 @@ Public NotInheritable Class Separator
         Return res
     End Function
 
-    ' ---------- Kim Vocal 2: spectrum in, spectrum of the vocals out ----------
+    ' ---------- Kim Vocal 2 and KARA 2: spectrum in, spectrum out ----------
 
     Private Const VHop As Integer = 1024
     Private Const VFrames As Integer = 256
-    Private Const VBins As Integer = 3072
-    ''' <summary>This network answers slightly too quietly.</summary>
-    Private Const VLevel As Single = 1.009F
-    Private _longFft As Fft7680
+    Private _longFft As LongFft
     Private _longHann As Single()
 
     Private Function RunVocals(left() As Single, right() As Single, ct As CancellationToken) As Single()()
+        Dim kara = Spec.Id = "kara"
         If _longFft Is Nothing Then
-            _longFft = New Fft7680
-            _longHann = Fft.Hann(Fft7680.Size)
+            _longFft = If(kara, New LongFft(5, 1024), New LongFft(15, 512))
+            _longHann = Fft.Hann(_longFft.Size)
         End If
-        Const size As Integer = Fft7680.Size
+        Dim size = _longFft.Size, VBins = If(kara, 2048, 3072)
+        ' these networks answer slightly too quietly
+        Dim VLevel = If(kara, 1.065F, 1.009F)
         Dim len = left.Length
         ' channels: left real, left imaginary, right real, right imaginary; then [bin, frame]
         Dim x(4 * VBins * VFrames - 1) As Single
-        Const plane As Integer = VBins * VFrames
+        Dim plane = VBins * VFrames
         Parallel.For(0, VFrames, Sub(f)
                                      Dim re(size - 1) As Single, im(size - 1) As Single
                                      Dim start = f * VHop - size \ 2
@@ -326,6 +331,34 @@ Public NotInheritable Class Separator
             End If
         Next
         Return {a, c}
+    End Function
+
+    ' ---------- DrumSep: spectrum in, spectra of the drums out ----------
+
+    Private Function RunDrums(left() As Single, right() As Single, ct As CancellationToken) As Single()()
+        Const used As Integer = 1024          ' without the highest frequency
+        Dim t = _frames, plane = used * t
+        Dim c(3)() As Single
+        For i = 0 To 3 : c(i) = New Single(Bins * t - 1) {} : Next
+        Stft(left, right, c(0), c(1), c(2), c(3))
+        Dim x(4 * plane - 1) As Single
+        For i = 0 To 3 : Array.Copy(c(i), 0, x, i * plane, plane) : Next
+        Dim res(7)() As Single
+        Using o = Infer(New List(Of NamedOnnxValue) From {NamedOnnxValue.CreateFromTensor("input", New DenseTensor(Of Single)(x, {1, 4, used, t}))}, ct)
+            Dim y = DirectCast(o.First().Value, DenseTensor(Of Single)).Buffer
+            For k = 0 To 3
+                For i = 0 To 3 : Array.Clear(c(i)) : Next
+                ' the network tells hi-hat, ride and crash apart; here they are one track
+                For part = k To If(k = 3, 5, k)
+                    For i = 0 To 3
+                        Dim src = y.Slice((part * 4 + i) * plane, plane).Span, dst = c(i)
+                        For j = 0 To plane - 1 : dst(j) += src(j) : Next
+                    Next
+                Next
+                Istft(c(0), c(1), c(2), c(3), res(k * 2), res(k * 2 + 1))
+            Next
+        End Using
+        Return res
     End Function
 
     ' ---------- Mel-RoFormer: spectrum in, complex masks for 60 overlapping bands out ----------

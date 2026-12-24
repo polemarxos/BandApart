@@ -11,7 +11,7 @@ Public Class Peaks
 
     Public Shared Function Load(files As String()) As Peaks
         Dim r As New Peaks With {.Data = New Byte(files.Length - 1)() {}}
-        Parallel.For(0, files.Length, Sub(k) r.Data(k) = LoadOne(files(k)))
+        Parallel.For(0, files.Length, Sub(k) r.Data(k) = If(files(k) = "", Array.Empty(Of Byte)(), LoadOne(files(k))))
         For Each d In r.Data
             For Each b In d
                 If b > r.Highest Then r.Highest = b
@@ -129,13 +129,17 @@ Public Class MixerView
         End Set
     End Property
 
-    Private Function Tracks() As Integer
-        Return If(_engine Is Nothing, Stems.Count, _engine.Tracks)
+    Private _rows As List(Of Integer) = Stems.Order.Take(1).ToList()
+
+    ''' <summary>The tracks from top to bottom; everywhere else a track is known by its kind.</summary>
+    Public Function Rows() As List(Of Integer)
+        Return _rows
     End Function
 
     ''' <summary>After an edit: the same song with new files. The visible part stays.</summary>
     Public Sub Reopen(engine As MixEngine)
         _engine = engine
+        _rows = _song.Rows()
         If _whole Then _from = 0 : _to = Math.Max(1, _song.Seconds)
         Dim span = _to - _from
         _to = Math.Min(_to, Math.Max(1, _song.Seconds))
@@ -156,6 +160,7 @@ Public Class MixerView
     Public Sub Open(song As Song, engine As MixEngine)
         _song = song
         _engine = engine
+        If song IsNot Nothing Then _rows = song.Rows()
         _peaks = Nothing
         _from = 0
         _to = If(song Is Nothing, 1, Math.Max(1, song.Seconds))
@@ -187,7 +192,7 @@ Public Class MixerView
             End If
         End If
         Dim levels = False
-        For s = 0 To Tracks() - 1
+        For Each s In _rows
             Dim p = If(playing, _engine.TakePeak(s), 0F)
             Dim v = Math.Max(p, _level(s) * 0.82F)
             If v < 0.002F Then v = 0
@@ -208,10 +213,10 @@ Public Class MixerView
         Return RulerHeight() + Dip(30)
     End Function
     Private Function LaneHeight() As Integer
-        Return Math.Clamp((Height - TopHeight() - Dip(8)) \ Tracks(), Dip(40), Dip(120))
+        Return Math.Clamp((Height - TopHeight() - Dip(8)) \ _rows.Count, Dip(26), Dip(120))
     End Function
     Private Function Lane(k As Integer) As Rectangle
-        Return New Rectangle(0, TopHeight() + k * LaneHeight(), Width, LaneHeight())
+        Return New Rectangle(0, TopHeight() + Math.Max(0, _rows.IndexOf(k)) * LaneHeight(), Width, LaneHeight())
     End Function
     Private Function MuteRect(k As Integer) As Rectangle
         Dim l = Lane(k)
@@ -222,15 +227,22 @@ Public Class MixerView
         r.X += Dip(34)
         Return r
     End Function
+    ''' <summary>With many tracks in a small window everything goes on one line.</summary>
+    Private Shared Function OneLine(l As Rectangle) As Boolean
+        Return l.Height < Dip(46)
+    End Function
     Private Shared Function LineOne(l As Rectangle) As Integer
+        If OneLine(l) Then Return (l.Height - Dip(22)) \ 2
         Return Math.Max(Dip(1), l.Height \ 2 - Dip(23))
     End Function
     Private Function VolumeRect(k As Integer) As Rectangle
         Dim l = Lane(k)
+        If OneLine(l) Then Return New Rectangle(Dip(124), l.Y + LineOne(l) + Dip(2), Dip(58), Dip(18))
         Return New Rectangle(Dip(46), l.Y + LineOne(l) + Dip(25), Dip(126), Dip(18))
     End Function
     Private Function PanRect(k As Integer) As Rectangle
         Dim r = VolumeRect(k)
+        If OneLine(Lane(k)) Then Return Rectangle.Empty         ' no room; it keeps its value
         Return New Rectangle(HeadWidth() - Dip(74), r.Y, Dip(62), r.Height)
     End Function
     Private Function WaveWidth() As Integer
@@ -318,7 +330,7 @@ Public Class MixerView
         Next
         g.ResetClip()
         ' lanes
-        For k = 0 To Tracks() - 1
+        For Each k In _rows
             Dim l = Lane(k)
             Dim area = New Rectangle(hw, l.Y + Dip(3), ww, l.Height - Dip(6))
             Theme.Fill(g, area, Dip(6), Theme.Panel)
@@ -350,7 +362,7 @@ Public Class MixerView
 
     Private Sub DrawLive(g As Graphics)
         Dim hw = HeadWidth()
-        Dim wave = New Rectangle(hw, 0, WaveWidth(), Lane(Tracks() - 1).Bottom)
+        Dim wave = New Rectangle(hw, 0, WaveWidth(), Lane(_rows.Last()).Bottom)
         ' loop
         If _engine.LoopEnd > _engine.LoopStart Then
             Dim x0 = Math.Max(hw, XOf(_engine.LoopStart / Pcm.Rate)), x1 = Math.Min(wave.Right, XOf(_engine.LoopEnd / Pcm.Rate))
@@ -370,7 +382,7 @@ Public Class MixerView
             If xc >= hw AndAlso xc <= wave.Right Then
                 Using b As New SolidBrush(Theme.Accent)
                     For Each k In Chosen.Tracks
-                        If k < Tracks() Then g.FillRectangle(b, xc - Dip(1), Lane(k).Y + Dip(3), Dip(3), Lane(k).Height - Dip(6))
+                        If _rows.Contains(k) Then g.FillRectangle(b, xc - Dip(1), Lane(k).Y + Dip(3), Dip(3), Lane(k).Height - Dip(6))
                     Next
                 End Using
             End If
@@ -380,7 +392,7 @@ Public Class MixerView
             If x1 > x0 Then
                 Using b As New SolidBrush(Color.FromArgb(If(Theme.Dark, 60, 50), Theme.Ink)), edge As New SolidBrush(Theme.Ink)
                     For Each k In Chosen.Tracks
-                        If k >= Tracks() Then Continue For
+                        If Not _rows.Contains(k) Then Continue For
                         Dim l = Lane(k)
                         g.FillRectangle(b, x0, l.Y + Dip(3), x1 - x0, l.Height - Dip(6))
                         g.FillRectangle(edge, x0, l.Y + Dip(3), Dip(1), l.Height - Dip(6))
@@ -390,7 +402,7 @@ Public Class MixerView
             End If
         End If
         ' lane controls
-        For k = 0 To Tracks() - 1
+        For Each k In _rows
             Dim l = Lane(k)
             Dim st = _engine.State
             Dim col = Theme.StemColor(k)
@@ -398,7 +410,7 @@ Public Class MixerView
             Dim y1 = l.Y + LineOne(l)
             Theme.Fill(g, New Rectangle(Dip(8), l.Y + Dip(6), Dip(4), l.Height - Dip(12)), Dip(2), If(audible, col, Theme.Hover))
             Icons.Draw(g, Stems.Ids(k), New Rectangle(Dip(18), y1, Dip(22), Dip(22)), If(audible, col, Theme.Dim_))
-            Theme.Text(g, Stems.Name(k), Theme.F(10, True), New Rectangle(Dip(46), y1, hw - Dip(126), Dip(22)), If(audible, Theme.Ink, Theme.Dim_), LeftText)
+            Theme.Text(g, _song.TrackName(k), Theme.F(If(OneLine(l), 8.5F, 10), True), New Rectangle(Dip(46), y1, If(OneLine(l), Dip(74), hw - Dip(126)), Dip(22)), If(audible, Theme.Ink, Theme.Dim_), LeftText)
             Toggle(g, MuteRect(k), "M", st.Mute(k), Theme.Danger, _hotLane = k AndAlso _hotPart = Part.Mute)
             Toggle(g, SoloRect(k), "S", st.Solo(k), If(Theme.Dark, Color.FromArgb(255, 200, 60), Color.FromArgb(200, 130, 0)), _hotLane = k AndAlso _hotPart = Part.Solo)
             ' volume, with the current level inside
@@ -417,6 +429,7 @@ Public Class MixerView
             g.SmoothingMode = old
             ' pan
             Dim p = PanRect(k)
+            If p.IsEmpty Then Continue For
             Dim pc = p.X + p.Width \ 2, py = p.Y + p.Height \ 2
             Theme.Fill(g, New Rectangle(p.X, py - Dip(1), p.Width, Dip(3)), Dip(1), Theme.Hover)
             Theme.Fill(g, New Rectangle(pc - Dip(1), py - Dip(4), Dip(2), Dip(9)), 0, Theme.Dim_)
@@ -447,13 +460,13 @@ Public Class MixerView
         If _song Is Nothing Then Return Part.None
         If ModeRect().Contains(p) Then Return Part.ChordMode
         If p.Y < TopHeight() Then Return If(p.X < HeadWidth(), Part.None, If(p.Y >= RulerHeight() AndAlso p.Y < RulerHeight() + Dip(26), Part.Chord, Part.Ruler))
-        For k = 0 To Tracks() - 1
+        For Each k In _rows
             If Not Lane(k).Contains(p) Then Continue For
             laneNo = k
             If MuteRect(k).Contains(p) Then Return Part.Mute
             If SoloRect(k).Contains(p) Then Return Part.Solo
             If Rectangle.Inflate(VolumeRect(k), Dip(6), Dip(2)).Contains(p) Then Return Part.Volume
-            If Rectangle.Inflate(PanRect(k), Dip(4), Dip(2)).Contains(p) Then Return Part.Pan
+            If Not PanRect(k).IsEmpty AndAlso Rectangle.Inflate(PanRect(k), Dip(4), Dip(2)).Contains(p) Then Return Part.Pan
             Return If(p.X >= HeadWidth(), Part.Wave, Part.None)
         Next
         Return Part.None
@@ -464,8 +477,8 @@ Public Class MixerView
         Select Case Find(p, k)
             Case Part.ChordMode : Return Lang.T("Απλές: μόνο ματζόρε και μινόρε. Πλήρεις: και 7, sus, dim και άλλο μπάσο.", "Simple: only major and minor. Full: also 7, sus, dim and other bass notes.")
             Case Part.Chord : Return Lang.T("Κλικ για αλλαγή της συγχορδίας", "Click to change the chord") & If(_editing, Lang.T(" (δεξί κλικ)", " (right-click)"), "")
-            Case Part.Mute : Return Lang.T("Σίγαση", "Mute") & $" ({k + 1})"
-            Case Part.Solo : Return Lang.T("Μόνο αυτό", "Solo") & $" (Shift+{k + 1})"
+            Case Part.Mute : Return Lang.T("Σίγαση", "Mute") & $" ({_rows.IndexOf(k) + 1})"
+            Case Part.Solo : Return Lang.T("Μόνο αυτό", "Solo") & $" (Shift+{_rows.IndexOf(k) + 1})"
             Case Part.Volume : Return Lang.T("Ένταση: ", "Volume: ") & CInt(_engine.State.Volume(k) * 100) & "%"
             Case Part.Pan
                 Dim v = CInt(_engine.State.Pan(k) * 100)
@@ -521,14 +534,14 @@ Public Class MixerView
         If Not free AndAlso _to - _from > 12 Then a = Snap(a) : b = Snap(b)
         Dim sel As New Selection With {.From = CLng(a * Pcm.Rate), .UpTo = CLng(b * Pcm.Rate)}
         If _dragPart = Part.Ruler Then
-            sel.Tracks = Enumerable.Range(0, Tracks()).ToList()
+            sel.Tracks = _rows.ToList()
         Else
             ' the next track joins only when the mouse is well inside it, not when it slips over the edge
             Dim edge = CInt(LaneHeight() * 0.35)
             Dim home = Lane(_dragLane0)
             Dim y = If(p.Y > home.Bottom, Math.Max(home.Bottom - 1, p.Y - edge), If(p.Y < home.Y, Math.Min(home.Y, p.Y + edge), p.Y))
-            Dim k = Math.Clamp((y - TopHeight()) \ LaneHeight(), 0, Tracks() - 1)
-            sel.Tracks = Enumerable.Range(Math.Min(k, _dragLane0), Math.Abs(k - _dragLane0) + 1).ToList()
+            Dim row = Math.Clamp((y - TopHeight()) \ LaneHeight(), 0, _rows.Count - 1), row0 = Math.Max(0, _rows.IndexOf(_dragLane0))
+            sel.Tracks = _rows.Skip(Math.Min(row, row0)).Take(Math.Abs(row - row0) + 1).ToList()
         End If
         Chosen = sel
         Invalidate()
@@ -603,7 +616,7 @@ Public Class MixerView
             ' a right-click inside the selection keeps it, elsewhere it first puts the cursor there
             Dim t = CLng(SecondsAt(e.X) * Pcm.Rate)
             Dim inside = HasLength() AndAlso t >= Chosen.From AndAlso t <= Chosen.UpTo AndAlso (k < 0 OrElse Chosen.Tracks.Contains(k))
-            If Not inside Then SetChosen(New Selection With {.From = t, .UpTo = t, .Tracks = If(hit = Part.Ruler, Enumerable.Range(0, Tracks()).ToList(), New List(Of Integer) From {k})})
+            If Not inside Then SetChosen(New Selection With {.From = t, .UpTo = t, .Tracks = If(hit = Part.Ruler, _rows.ToList(), New List(Of Integer) From {k})})
             RaiseEvent MenuWanted(Me, e.Location)
             Return
         End If
@@ -627,7 +640,7 @@ Public Class MixerView
             Case Part.Wave, Part.Ruler
                 If _editing Then
                     If e.Clicks = 2 Then
-                        SetChosen(New Selection With {.From = 0, .UpTo = _engine.Frames, .Tracks = If(hit = Part.Ruler, Enumerable.Range(0, Tracks()).ToList(), New List(Of Integer) From {k})})
+                        SetChosen(New Selection With {.From = 0, .UpTo = _engine.Frames, .Tracks = If(hit = Part.Ruler, _rows.ToList(), New List(Of Integer) From {k})})
                         Return
                     End If
                     ' Shift moves the nearer end of the selection
@@ -642,7 +655,7 @@ Public Class MixerView
                     _dragLane0 = Math.Max(0, k)
                     _dragStart = SecondsAt(e.X)
                     ' a click only puts the cursor on this track; where a paste goes
-                    SetChosen(New Selection With {.From = CLng(_dragStart * Pcm.Rate), .UpTo = CLng(_dragStart * Pcm.Rate), .Tracks = If(hit = Part.Ruler, Enumerable.Range(0, Tracks()).ToList(), New List(Of Integer) From {k})})
+                    SetChosen(New Selection With {.From = CLng(_dragStart * Pcm.Rate), .UpTo = CLng(_dragStart * Pcm.Rate), .Tracks = If(hit = Part.Ruler, _rows.ToList(), New List(Of Integer) From {k})})
                     RaiseEvent SeekTo(Me, _dragStart)
                     Return
                 End If

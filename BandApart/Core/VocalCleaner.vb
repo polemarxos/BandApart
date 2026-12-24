@@ -88,7 +88,7 @@ Public Module VocalCleaner
     ''' <summary>All stems together again, as input for the second network.</summary>
     Public Sub Join(files As String(), target As String, ct As CancellationToken)
         Const block As Integer = 65536
-        Dim readers = files.Select(Function(f) New PcmReader(f)).ToArray()
+        Dim readers = files.Where(Function(f) f <> "").Select(Function(f) New PcmReader(f)).ToArray()
         Try
             Using dst As New FileStream(target, FileMode.Create)
                 Dim total = readers.Max(Function(r) r.Frames)

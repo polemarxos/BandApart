@@ -130,6 +130,12 @@ Public Class Choice
         _names.Add(name)
     End Sub
 
+    Public Sub Clear()
+        _keys.Clear()
+        _names.Clear()
+        _index = -1
+    End Sub
+
     Public Property Value As String
         Get
             Return If(_index < 0, "", _keys(_index))

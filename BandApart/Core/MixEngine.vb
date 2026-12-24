@@ -2,10 +2,10 @@ Imports System.Threading
 
 ''' <summary>Everything the user can set for one song in the mixer.</summary>
 Public Class MixState
-    Public Property Volume As Single() = {1, 1, 1, 1, 1, 1, 1}
-    Public Property Pan As Single() = {0, 0, 0, 0, 0, 0, 0}
-    Public Property Mute As Boolean() = New Boolean(6) {}
-    Public Property Solo As Boolean() = New Boolean(6) {}
+    Public Property Volume As Single() = Enumerable.Repeat(1.0F, Stems.Tracks).ToArray()
+    Public Property Pan As Single() = New Single(Stems.Tracks - 1) {}
+    Public Property Mute As Boolean() = New Boolean(Stems.Tracks - 1) {}
+    Public Property Solo As Boolean() = New Boolean(Stems.Tracks - 1) {}
 
     Public Function Gain(k As Integer) As Single
         If Mute(k) Then Return 0
@@ -17,13 +17,19 @@ Public Class MixState
         Return New MixState With {.Volume = CType(Volume.Clone(), Single()), .Pan = CType(Pan.Clone(), Single()), .Mute = CType(Mute.Clone(), Boolean()), .Solo = CType(Solo.Clone(), Boolean())}
     End Function
 
+    Private Shared Function Fit(Of T)(x As T(), fill As T) As T()
+        If x IsNot Nothing AndAlso x.Length = Stems.Tracks Then Return x
+        Return If(x, Array.Empty(Of T)()).Concat(Enumerable.Repeat(fill, Stems.Tracks)).Take(Stems.Tracks).ToArray()
+    End Function
+
     ''' <summary>Repairs values read from a file.</summary>
     Public Sub Fix()
-        If Volume Is Nothing OrElse Volume.Length <> 7 Then Volume = {1, 1, 1, 1, 1, 1, 1}
-        If Pan Is Nothing OrElse Pan.Length <> 7 Then Pan = New Single(6) {}
-        If Mute Is Nothing OrElse Mute.Length <> 7 Then Mute = New Boolean(6) {}
-        If Solo Is Nothing OrElse Solo.Length <> 7 Then Solo = New Boolean(6) {}
-        For i = 0 To 6
+        ' songs from older versions know fewer tracks
+        Volume = Fit(Volume, 1.0F)
+        Pan = Fit(Pan, 0F)
+        Mute = Fit(Mute, False)
+        Solo = Fit(Solo, False)
+        For i = 0 To Stems.Tracks - 1
             Volume(i) = If(Single.IsFinite(Volume(i)), Math.Clamp(Volume(i), 0F, 1.5F), 1.0F)
             Pan(i) = If(Single.IsFinite(Pan(i)), Math.Clamp(Pan(i), -1.0F, 1.0F), 0F)
         Next
@@ -63,13 +69,13 @@ Public NotInheritable Class MixEngine
         _readers = New PcmReader(Tracks - 1) {}
         Try
             For i = 0 To Tracks - 1
-                _readers(i) = New PcmReader(files(i))
+                If files(i) <> "" Then _readers(i) = New PcmReader(files(i))         ' else the song has no such track
             Next
         Catch
             For Each r In _readers : r?.Dispose() : Next
             Throw
         End Try
-        Frames = _readers.Max(Function(r) r.Frames)
+        Frames = _readers.Where(Function(r) r IsNot Nothing).Max(Function(r) r.Frames)
         _stretch = New Stretcher(AddressOf ReadSource)
         For i = 0 To Tracks - 1 : _gl(i) = -1 : Next
     End Sub
@@ -111,6 +117,7 @@ Public NotInheritable Class MixEngine
                 _stretch.Clear()
                 _clickPhase = -1
                 _wrapped = False
+                _countLeft = 0
             End SyncLock
         End Set
     End Property
@@ -125,10 +132,47 @@ Public NotInheritable Class MixEngine
     Public Function Read(buffer() As Single, frames As Integer) As Integer
         SyncLock _gate
             If _disposed Then Return 0
-            Dim n = _stretch.Read(buffer, frames)
-            Return n
+            If _countLeft <= 0 Then Return _stretch.Read(buffer, frames)
+            Dim c = CInt(Math.Min(frames, _countLeft))
+            Array.Clear(buffer, 0, frames * 2)
+            For i = 0 To c - 1
+                Dim t = (_countAll - _countLeft) Mod _countBeat
+                If t < 1800 Then
+                    ' the first click is higher
+                    Dim hz = If(_countAll - _countLeft < _countBeat, 2000, 1500)
+                    Dim v = CSng(Math.Sin(2 * Math.PI * hz * t / Pcm.Rate) * Math.Exp(-t / 300.0) * 0.6) * Master
+                    buffer(i * 2) = v
+                    buffer(i * 2 + 1) = v
+                End If
+                _countLeft -= 1
+            Next
+            If c = frames Then Return frames
+            Dim rest((frames - c) * 2 - 1) As Single
+            Dim n = _stretch.Read(rest, frames - c)
+            Array.Copy(rest, 0, buffer, c * 2, n * 2)
+            Return c + n
         End SyncLock
     End Function
+
+    Private _countLeft As Long, _countAll As Long, _countBeat As Long = 1
+
+    ''' <summary>Four clicks before the song goes on from where it is.</summary>
+    Public Sub CountIn(beatSeconds As Double)
+        SyncLock _gate
+            _countBeat = Math.Max(4410, CLng(beatSeconds * Pcm.Rate))
+            _countAll = _countBeat * 4
+            _countLeft = _countAll
+        End SyncLock
+    End Sub
+
+    ''' <summary>Clicks that are still to come: 4, 3, 2, 1, or 0 while the song plays.</summary>
+    Public ReadOnly Property Counting As Integer
+        Get
+            SyncLock _gate
+                Return CInt((_countLeft + _countBeat - 1) \ _countBeat)
+            End SyncLock
+        End Get
+    End Property
 
     Private Function ReadSource(buffer() As Single, frames As Integer) As Integer
         Dim done = 0
@@ -158,6 +202,7 @@ Public NotInheritable Class MixEngine
         If _shorts.Length < n * 2 Then _shorts = New Short(n * 2 - 1) {}
         Const k As Single = Pcm.Headroom / 32767.0F
         For s = 0 To Tracks - 1
+            If _readers(s) Is Nothing Then Continue For
             Dim g = State.Gain(s) * Master
             Dim pan = State.Pan(s)
             Dim tl = g * If(pan > 0, 1 - pan, 1.0F)

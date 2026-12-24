@@ -79,15 +79,22 @@ Public NotInheritable Class Fft
     End Function
 End Class
 
-''' <summary>Transform of 15 x 512 = 7680 points: fifteen short transforms, joined by one sum over fifteen. The vocals model needs this size.</summary>
-Public NotInheritable Class Fft7680
-    Public Const Size As Integer = 7680
-    Private Const M As Integer = 512
-    Private ReadOnly _short As New Fft(M)
-    Private ReadOnly _cos(Size - 1) As Single
-    Private ReadOnly _sin(Size - 1) As Single
+''' <summary>Transform of odd x M points (15 x 512 = 7680, 5 x 1024 = 5120): some short transforms, joined by one sum. The vocals models need these sizes.</summary>
+Public NotInheritable Class LongFft
+    Public ReadOnly Size As Integer
+    Private ReadOnly Odd As Integer
+    Private ReadOnly M As Integer
+    Private ReadOnly _short As Fft
+    Private ReadOnly _cos() As Single
+    Private ReadOnly _sin() As Single
 
-    Public Sub New()
+    Public Sub New(odd As Integer, m As Integer)
+        Me.Odd = odd
+        Me.M = m
+        Size = odd * m
+        _short = New Fft(m)
+        _cos = New Single(Size - 1) {}
+        _sin = New Single(Size - 1) {}
         For i = 0 To Size - 1
             _cos(i) = CSng(Math.Cos(2 * Math.PI * i / Size))
             _sin(i) = CSng(-Math.Sin(2 * Math.PI * i / Size))
@@ -95,12 +102,12 @@ Public NotInheritable Class Fft7680
     End Sub
 
     Public Sub Forward(re() As Single, im() As Single)
-        Dim a(14)() As Single, b(14)() As Single
-        For r = 0 To 14
+        Dim a(Odd - 1)() As Single, b(Odd - 1)() As Single
+        For r = 0 To Odd - 1
             Dim x(M - 1) As Single, y(M - 1) As Single
             For i = 0 To M - 1
-                x(i) = re(i * 15 + r)
-                y(i) = im(i * 15 + r)
+                x(i) = re(i * Odd + r)
+                y(i) = im(i * Odd + r)
             Next
             _short.Forward(x, y)
             a(r) = x
@@ -110,7 +117,7 @@ Public NotInheritable Class Fft7680
             Dim j = k And (M - 1)
             Dim sr = a(0)(j), si = b(0)(j)
             Dim t = 0
-            For r = 1 To 14
+            For r = 1 To Odd - 1
                 t += k
                 If t >= Size Then t -= Size
                 Dim c = _cos(t), s = _sin(t)
@@ -125,9 +132,10 @@ Public NotInheritable Class Fft7680
     ''' <summary>Inverse transform including the 1/N factor.</summary>
     Public Sub Inverse(re() As Single, im() As Single)
         Forward(im, re)
+        Dim g = 1.0F / Size
         For i = 0 To Size - 1
-            re(i) *= 1.0F / Size
-            im(i) *= 1.0F / Size
+            re(i) *= g
+            im(i) *= g
         Next
     End Sub
 End Class

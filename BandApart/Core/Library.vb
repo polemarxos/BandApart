@@ -17,18 +17,44 @@ Public Class Song
     Public Property Mix As New MixState
 
     ''' <summary>File name of each track; after an edit it is a new version of the track.</summary>
-    Public Property Files As List(Of String) = Stems.Ids.Take(Stems.Count).Select(Function(k) k & ".pcm").ToList()
+    Public Property Files As List(Of String) = Originals()
+
+    ''' <summary>The files that the separation makes, and no other tracks.</summary>
+    Public Shared Function Originals() As List(Of String)
+        Return Enumerable.Range(0, Stems.Tracks).Select(Function(k) If(k < Stems.Count, Stems.Ids(k) & ".pcm", "")).ToList()
+    End Function
+
+    Public Function Has(k As Integer) As Boolean
+        Return k >= 0 AndAlso k < Files.Count AndAlso Files(k) <> ""
+    End Function
+
+    ''' <summary>The tracks of this song from top to bottom.</summary>
+    Public Function Rows() As List(Of Integer)
+        Return Stems.Order.Where(Function(k) Has(k)).ToList()
+    End Function
+
+    ''' <summary>After a split the first track keeps only the main part, so it gets another name.</summary>
+    Public Function TrackName(k As Integer) As String
+        If k = StemKind.Vocals AndAlso Has(Stems.Backing) Then Return Lang.T("Κύρια φωνή", "Lead vocals")
+        If k = StemKind.Drums AndAlso Has(Stems.Snare) Then Return Lang.T("Μπότα", "Kick")
+        Return Stems.Name(k)
+    End Function
 
     <JsonIgnore> Public Property Folder As String
     ''' <summary>Something the user should know after the separation.</summary>
     <JsonIgnore> Public Property Warning As String = ""
 
     Public Function TrackFile(k As Integer) As String
-        Return Path.Combine(Folder, Files(k))
+        Return If(Has(k), Path.Combine(Folder, Files(k)), "")
     End Function
 
+    ''' <summary>One for each kind of track; empty where the song has none.</summary>
     Public Function StemFiles() As String()
         Return Enumerable.Range(0, Files.Count).Select(Function(k) TrackFile(k)).ToArray()
+    End Function
+
+    Public Function IsComplete() As Boolean
+        Return StemFiles().All(Function(f) f = "" OrElse File.Exists(f))
     End Function
 
     Public Sub Save()
@@ -68,8 +94,9 @@ Public Module SongLibrary
                     s.Artist = artist
                     s.Save()
                 End If
-                If s.Files Is Nothing OrElse s.Files.Count < Stems.Count OrElse s.Files.Count > Stems.Tracks OrElse s.Files.Any(Function(x) x <> Path.GetFileName(x)) Then s.Files = New Song().Files
-                If s.StemFiles().All(Function(x) File.Exists(x)) Then res.Add(s)
+                If s.Files Is Nothing OrElse s.Files.Count < Stems.Count OrElse s.Files.Count > Stems.Tracks OrElse s.Files.Any(Function(x) x Is Nothing OrElse x <> Path.GetFileName(x)) OrElse s.Files.Take(Stems.Count).Contains("") Then s.Files = Song.Originals()
+                While s.Files.Count < Stems.Tracks : s.Files.Add("") : End While
+                If s.IsComplete() Then res.Add(s)
             Catch ex As Exception
                 Log.Write("Could not read " & d, ex)
             End Try
@@ -174,7 +201,7 @@ Public Module Job
         Dim raw = Path.Combine(song.Folder, "joined.tmp"), second = Path.Combine(song.Folder, "second.tmp")
         Dim ok = False
         Try
-            VocalCleaner.Join(song.StemFiles().Take(Stems.Count).ToArray(), raw, ct)
+            VocalCleaner.Join(song.Rows().Where(Function(k) k <> Stems.Recording).Select(Function(k) song.TrackFile(k)).ToArray(), raw, ct)
             RunOne(cleaner, raw, {second}, gpuIndex, CheckName(gpuIndex), 0.02, 0.97, report, ct)
             ok = True
             Return second
@@ -183,6 +210,97 @@ Public Module Job
             If Not ok AndAlso File.Exists(second) Then File.Delete(second)
         End Try
     End Function
+
+    ''' <summary>What a track is split into; the first one takes the place of the whole.</summary>
+    Public Function SplitKinds(track As Integer) As Integer()
+        Return If(track = StemKind.Vocals, {CInt(StemKind.Vocals), Stems.Backing}, {CInt(StemKind.Drums), Stems.Snare, Stems.Toms, Stems.Cymbals})
+    End Function
+
+    ''' <summary>Lead and backing vocals, or the pieces of the drums. Together the new tracks are exactly the old one. For SongEditor.ApplySplit.</summary>
+    Public Function SplitTrack(song As Song, track As Integer, gpuIndex As Integer, progress As Action(Of JobProgress), ct As CancellationToken) As String()
+        Dim report = Sub(stage As String, f As Double, detail As String) progress?.Invoke(New JobProgress With {.Stage = stage, .Fraction = f, .Detail = detail})
+        CheckSpace(song.Seconds)
+        Engines.UseOnnx()
+        Dim spec = If(track = StemKind.Vocals, ModelSpec.LeadBacking, ModelSpec.DrumPieces)
+        Dim source = song.TrackFile(track), raw = Path.Combine(song.Folder, "joined.tmp")
+        Dim made = spec.Order.Select(Function(o, i) Path.Combine(song.Folder, $"made{i}.tmp")).ToArray()
+        Dim res = SplitKinds(track).Select(Function(k) Path.Combine(song.Folder, $"split{k}.tmp")).ToArray()
+        Dim ok = False
+        Try
+            Dim gain = WriteLevelled(source, raw, ct)
+            If gain = 0 Then Throw New InvalidDataException(Lang.T("Το κανάλι δεν έχει ήχο.", "The track has no sound."))
+            Dim stage = If(track = StemKind.Vocals, Lang.T("Κύρια και δεύτερες φωνές", "Lead and backing vocals"), Lang.T("Κομμάτια των ντραμς", "Pieces of the drums"))
+            RunOne(spec, raw, made, gpuIndex, stage, 0.02, 0.95, report, ct)
+            ' the network gives the backing vocals / kick, snare and toms; the remaining track is what is left
+            If track = StemKind.Vocals Then TakeOut(source, made, gain, {res(1)}, res(0), ct) Else TakeOut(source, made.Take(3).ToArray(), gain, res.Take(3).ToArray(), res(3), ct)
+            ok = True
+            Return res
+        Finally
+            For Each f In made.Append(raw).Concat(If(ok, Array.Empty(Of String)(), res))
+                If File.Exists(f) Then File.Delete(f)
+            Next
+        End Try
+    End Function
+
+    ''' <summary>The track as floats with its highest point at 1. Returns the gain, 0 for silence.</summary>
+    Private Function WriteLevelled(source As String, target As String, ct As CancellationToken) As Single
+        Const block As Integer = 65536
+        Dim buf(block * 2 - 1) As Short, x(block * 2 - 1) As Single, bytes(block * 8 - 1) As Byte
+        Using src As New PcmReader(source)
+            Dim top = 0
+            For p = 0L To src.Frames - 1 Step block
+                src.Read(p, buf, block)
+                For Each v In buf : top = Math.Max(top, Math.Abs(CInt(v))) : Next
+            Next
+            If top < 30 Then Return 0
+            Dim g = 1.0F / top
+            Using dst As New FileStream(target, FileMode.Create)
+                For p = 0L To src.Frames - 1 Step block
+                    ct.ThrowIfCancellationRequested()
+                    Dim n = CInt(Math.Min(block, src.Frames - p))
+                    src.Read(p, buf, n)
+                    For i = 0 To n * 2 - 1 : x(i) = buf(i) * g : Next
+                    Buffer.BlockCopy(x, 0, bytes, 0, n * 8)
+                    dst.Write(bytes, 0, n * 8)
+                Next
+            End Using
+            Return 32767.0F / (top * Pcm.Headroom)
+        End Using
+    End Function
+
+    ''' <summary>Writes the parts at their real level, and what the source has besides them.</summary>
+    Private Sub TakeOut(source As String, parts As String(), gain As Single, targets As String(), rest As String, ct As CancellationToken)
+        Const block As Integer = 65536
+        Const unit As Single = Pcm.Headroom / 32767.0F
+        ' the file "parts" holds levelled sound: 1 in it was 1/gain in the song
+        Dim readers = parts.Select(Function(f) New PcmReader(f)).ToArray()
+        Dim writers = targets.Append(rest).Select(Function(f) New PcmWriter(f)).ToArray()
+        Try
+            Using src As New PcmReader(source)
+                Dim buf(block * 2 - 1) As Short
+                For p = 0L To src.Frames - 1 Step block
+                    ct.ThrowIfCancellationRequested()
+                    Dim n = CInt(Math.Min(block, src.Frames - p))
+                    Dim l(n - 1) As Single, r(n - 1) As Single
+                    src.Read(p, buf, n)
+                    For i = 0 To n - 1 : l(i) = buf(i * 2) * unit : r(i) = buf(i * 2 + 1) * unit : Next
+                    For k = 0 To readers.Length - 1
+                        Dim a(n - 1) As Single, b(n - 1) As Single
+                        readers(k).Read(p, buf, n)
+                        For i = 0 To n - 1
+                            a(i) = buf(i * 2) * unit / gain : b(i) = buf(i * 2 + 1) * unit / gain
+                            l(i) -= a(i) : r(i) -= b(i)
+                        Next
+                        writers(k).Write(a, b, 0, n)
+                    Next
+                    writers(readers.Length).Write(l, r, 0, n)
+                Next
+            End Using
+        Finally
+            For Each x In readers : x.Dispose() : Next
+            For Each x In writers : x.Dispose() : Next
+        End Try
+    End Sub
 
     Private Function CheckName(gpuIndex As Integer) As String
         Return Lang.T("Έλεγχος φωνής", "Checking the vocals") & If(gpuIndex >= 0, Lang.T(" στην κάρτα γραφικών", " on the graphics card"), "")
@@ -207,7 +325,7 @@ Public Module Job
         End Using
     End Sub
 
-    Private Sub CheckSpace(seconds As Double)
+    Friend Sub CheckSpace(seconds As Double)
         ' the stems, a second copy while cleaning, and the decoded song
         Dim need = CLng(seconds * Pcm.Rate * (13 * 4 + 8)) + (50L << 20)
         Dim free As Long

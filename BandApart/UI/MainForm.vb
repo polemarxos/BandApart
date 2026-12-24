@@ -22,7 +22,9 @@ Public Class MainForm
     Private ReadOnly _side As New Panel, _open As Btn, _list As New SongList, _card As New JobCard, _library As New Label
     ' right
     Private ReadOnly _main As New Panel, _empty As New EmptyView, _songPanel As New Panel, _head As New Panel, _content As New Panel, _bar As New Panel
-    Private ReadOnly _tabMixer As Btn, _tabEdit As Btn, _tabLyrics As Btn, _export As Btn, _settings As Btn
+    Private ReadOnly _tabMixer As Btn, _tabEdit As Btn, _tabLyrics As Btn, _tabPlay As Btn, _tools As Btn, _export As Btn, _settings As Btn
+    Private ReadOnly _playPage As New Panel, _playBar As New Panel, _playView As New PlayView
+    Private ReadOnly _instrument As New Choice, _capo As New Choice, _countBtn As Btn, _keyBtn As Btn, _sheetBtn As Btn
     Private ReadOnly _mixer As New MixerView, _lyricsPage As New Panel, _lyricsBar As New Panel, _lyrics As New LyricsView
     Private ReadOnly _makeLyrics As Btn, _lyricsLang As New Choice, _editLyrics As Btn, _saveLrc As Btn, _lyricsState As New Label
     ' editing
@@ -105,7 +107,12 @@ Public Class MainForm
         _tabLyrics = New Btn(Lang.T("Στίχοι", "Lyrics"), "lyrics")
         _export = New Btn(Lang.T("Εξαγωγή", "Export"), "export", Look.Primary)
         _tabEdit = New Btn(Lang.T("Επεξεργασία", "Edit"), "cut")
+        _tabPlay = New Btn(Lang.T("Παίξε", "Play"), "play-along")
+        _tools = New Btn(Lang.T("Εργαλεία", "Tools"), "tools") With {.ShowArrow = True}
+        _tools.Fit()
         _head.Controls.Add(_tabMixer)
+        _head.Controls.Add(_tabPlay)
+        _head.Controls.Add(_tools)
         _head.Controls.Add(_tabEdit)
         _head.Controls.Add(_tabLyrics)
         _head.Controls.Add(_export)
@@ -172,7 +179,31 @@ Public Class MainForm
         _editState.UseMnemonic = False
         _editBar.Controls.Add(_editState)
         AddHandler _editBar.Resize, Sub() _editState.Width = Math.Max(Dip(10), _editBar.Width - _editState.Left - Dip(8))
+        _playPage.Dock = DockStyle.Fill
+        _playPage.Visible = False
+        _playPage.BackColor = Theme.Back
+        _playView.Dock = DockStyle.Fill
+        _playBar.Dock = DockStyle.Top
+        _playBar.Height = Dip(46)
+        _playBar.BackColor = Theme.Back
+        _instrument.Add("guitar", Lang.T("Κιθάρα", "Guitar")) : _instrument.Add("piano", Lang.T("Πιάνο", "Piano"))
+        _instrument.Value = settings.PlayInstrument
+        _instrument.Width = Dip(108)
+        _capo.Width = Dip(150)
+        _countBtn = New Btn("1-2-3-4", "count") With {.Checked = settings.CountIn}
+        _keyBtn = New Btn(Lang.T("Ο τόνος μου", "My key"), "vocals")
+        _sheetBtn = New Btn(Lang.T("Φύλλο συγχορδιών", "Chord sheet"), "sheet")
+        x = Dip(20)
+        For Each b In New Btn() {_instrument, _capo, _countBtn, _keyBtn, _sheetBtn}
+            b.TabStop = False
+            b.Location = New Point(x, Dip(2))
+            _playBar.Controls.Add(b)
+            x = b.Right + Dip(8)
+        Next
+        _playPage.Controls.Add(_playView)
+        _playPage.Controls.Add(_playBar)
         _content.Controls.Add(_mixer)
+        _content.Controls.Add(_playPage)
         _content.Controls.Add(_lyricsPage)
         _content.Controls.Add(_editBar)
         _beforeBtn = New Btn(Lang.T("Πριν", "Before"))
@@ -235,7 +266,7 @@ Public Class MainForm
         Controls.Add(_side)
 
         ' the space bar belongs to play/pause, so no button may keep the focus
-        For Each b In {_play, _start, _back, _fwd, _loop, _ramp, _click, _karaoke, _tabMixer, _tabLyrics, _export, _settings, _open, _makeLyrics, _lyricsLang, _editLyrics, _saveLrc, _tabEdit, _undoBtn, _redoBtn, _cutBtn, _copyBtn, _pasteBtn, _deleteBtn, _silenceBtn, _fxBtn, _recBtn}
+        For Each b In {_play, _start, _back, _fwd, _loop, _ramp, _click, _karaoke, _tabMixer, _tabPlay, _tools, _tabLyrics, _export, _settings, _open, _makeLyrics, _lyricsLang, _editLyrics, _saveLrc, _tabEdit, _undoBtn, _redoBtn, _cutBtn, _copyBtn, _pasteBtn, _deleteBtn, _silenceBtn, _fxBtn, _recBtn}
             b.TabStop = False
         Next
 
@@ -252,6 +283,28 @@ Public Class MainForm
         AddHandler _tabMixer.Click, Sub() ShowTab(0)
         AddHandler _tabEdit.Click, Sub() ShowTab(1)
         AddHandler _tabLyrics.Click, Sub() ShowTab(2)
+        AddHandler _tabPlay.Click, Sub() ShowTab(3)
+        AddHandler _tools.Click, Sub() ToolsMenu()
+        AddHandler _instrument.Changed, Sub()
+                                            _set.PlayInstrument = _instrument.Value
+                                            _set.Save()
+                                            SetUpPlay()
+                                        End Sub
+        AddHandler _capo.Changed, Sub()
+                                      _set.PlayCapo = _capo.Value
+                                      _set.Save()
+                                      SetUpPlay()
+                                  End Sub
+        AddHandler _countBtn.Click, Sub()
+                                        _countBtn.Checked = Not _countBtn.Checked
+                                        _set.CountIn = _countBtn.Checked
+                                        _set.Save()
+                                    End Sub
+        AddHandler _keyBtn.Click, Sub() FindMyKey()
+        AddHandler _sheetBtn.Click, Sub() ShowSheet()
+        AddHandler _playView.SeekTo, Sub(s, t) SeekTo(t)
+        AddHandler _playView.LoopPart, Sub(s, i) LoopPart(i)
+        AddHandler _playView.PartMenu, Sub(s, i) PartMenu(i)
         AddHandler _undoBtn.Click, Sub() UndoEdit()
         AddHandler _redoBtn.Click, Sub() RedoEdit()
         AddHandler _cutBtn.Click, Sub() CutPart()
@@ -290,6 +343,7 @@ Public Class MainForm
         AddHandler _mixer.ChordModeChanged, Sub()
                                                 _set.FullChords = _mixer.FullChords
                                                 _set.Save()
+                                                SetUpPlay()
                                                 Tick()
                                             End Sub
         AddHandler _mixer.MouseMove, Sub(s, e)
@@ -318,6 +372,8 @@ Public Class MainForm
                          (_cutBtn, Lang.T("Αποκοπή (Ctrl+X)", "Cut (Ctrl+X)")), (_copyBtn, Lang.T("Αντιγραφή (Ctrl+C)", "Copy (Ctrl+C)")), (_pasteBtn, Lang.T("Επικόλληση εκεί που έκανες κλικ (Ctrl+V)" & vbCrLf & "Από πάνω, χωρίς να μετακινηθεί τίποτα: Ctrl+Shift+V", "Paste where you clicked (Ctrl+V)" & vbCrLf & "Paste over, nothing moves: Ctrl+Shift+V")),
                          (_deleteBtn, Lang.T("Διαγραφή (Delete): ό,τι ακολουθεί έρχεται μπροστά", "Delete (Del): what follows moves forward")), (_silenceBtn, Lang.T("Σίγαση του κομματιού: τίποτα δεν μετακινείται", "Silence the part: nothing moves")),
                          (_recBtn, Lang.T("Γράφει από το μικρόφωνο σε δικό του κανάλι, ενώ παίζει το τραγούδι (R)", "Records the microphone to its own track while the song plays (R)")),
+                         (_countBtn, Lang.T("Τέσσερα χτυπήματα πριν ξεκινήσει το τραγούδι", "Four clicks before the song starts")), (_keyBtn, Lang.T("Βρες τον τόνο που ταιριάζει στη φωνή σου", "Find the pitch that suits your voice")),
+                         (_capo, Lang.T("Το καπό κάνει τις δύσκολες συγχορδίες εύκολες", "A capo turns hard chords into easy ones")), (_tools, Lang.T("Εργαλεία: διαχωρισμοί, τόνος, mashup, φύλλο", "Tools: splits, key, mashup, sheet")), (_export, Lang.T("Εξαγωγή σε αρχείο", "Export to a file")),
                          (_settings, Lang.T("Ρυθμίσεις", "Settings")), (_speed, Lang.T("Διπλό κλικ: κανονική ταχύτητα", "Double-click: normal speed")), (_pitch, Lang.T("Ημιτόνια. Διπλό κλικ: αρχικός τόνος", "Semitones. Double-click: original pitch"))}
             _tips.SetToolTip(tip.Item1, tip.Item2)
         Next
@@ -361,11 +417,20 @@ Public Class MainForm
     ' ---------- layout ----------
 
     Private Sub LayoutHead()
+        ' in a narrow window these two show only their icons
+        Dim wide = _head.Width >= Dip(960)
+        _export.Text = If(wide, Lang.T("Εξαγωγή", "Export"), "")
+        _export.Fit()
+        If Not wide Then _export.Width = Dip(40)
+        _tools.Text = If(wide, Lang.T("Εργαλεία", "Tools"), "")
+        _tools.ShowArrow = wide
+        _tools.Fit()
+        If Not wide Then _tools.Width = Dip(40)
         Dim x = _head.Width - Dip(16)
-        For Each b In {_export, _tabLyrics, _tabEdit, _tabMixer}
+        For Each b In {_export, _tools, _tabLyrics, _tabEdit, _tabPlay, _tabMixer}
             x -= b.Width
             b.Location = New Point(x, Dip(24))
-            x -= Dip(If(b Is _export, 20, 6))
+            x -= Dip(If(b Is _tools, 16, 6))
         Next
         _head.Invalidate()
     End Sub
@@ -440,7 +505,7 @@ Public Class MainForm
         Theme.Text(e.Graphics, second, Theme.F(9), New Rectangle(_timeX, Dip(43), Dip(90), Dip(20)), Theme.Dim_, LeftText)
     End Sub
 
-    ''' <summary>0 mixer, 1 edit, 2 lyrics.</summary>
+    ''' <summary>0 mixer, 1 edit, 2 lyrics, 3 play along.</summary>
     Private Sub ShowTab(tab As Integer)
         If tab <> 1 Then StopRecording(True)
         _tabMixer.Checked = tab = 0
@@ -448,7 +513,10 @@ Public Class MainForm
         _tabLyrics.Checked = tab = 2
         _editBar.Visible = tab = 1
         _lyricsPage.Visible = tab = 2
-        _mixer.Visible = tab <> 2
+        _tabPlay.Checked = tab = 3
+        _playPage.Visible = tab = 3
+        _mixer.Visible = tab < 2
+        If tab = 3 Then SetUpPlay()
         _mixer.Editing = tab = 1
         UpdateEditBar()
     End Sub
@@ -475,7 +543,7 @@ Public Class MainForm
         If _recorder IsNot Nothing OrElse _editing Then Return
         If HasPart() Then
             Dim c = _mixer.Chosen
-            Dim names = If(_engine IsNot Nothing AndAlso c.Tracks.Count = _engine.Tracks, Lang.T("όλα τα κανάλια", "all tracks"), String.Join(", ", c.Tracks.Select(Function(k) Stems.Name(k))))
+            Dim names = If(_engine IsNot Nothing AndAlso c.Tracks.Count = _song.Rows().Count, Lang.T("όλα τα κανάλια", "all tracks"), String.Join(", ", c.Tracks.Select(Function(k) _song.TrackName(k))))
             _editState.Text = $"{Fmt.Time(c.From / Pcm.Rate)} – {Fmt.Time(c.UpTo / Pcm.Rate)} ({(c.Length / Pcm.Rate).ToString("0.0")} {Lang.T("δ.", "s")}) · {names}"
         Else
             _editState.Text = Lang.T("Διάλεξε ένα κομμάτι με το ποντίκι", "Select a part with the mouse")
@@ -544,6 +612,10 @@ Public Class MainForm
 
     Private Async Function ReopenAsync(at As Long) As Task
         Dim old = _engine
+        For k = 0 To Stems.Tracks - 1
+            ' a track that is gone can't stay the only one that is heard
+            If Not _song.Has(k) Then _song.Mix.Solo(k) = False : _song.Mix.Mute(k) = False
+        Next
         Dim fresh As New MixEngine(_song.StemFiles()) With {.State = _song.Mix, .Master = old.Master, .Speed = old.Speed, .Semitones = old.Semitones, .Metronome = old.Metronome,
             .Beats = _song.Analysis.Beats.Select(Function(b) CLng(b * Pcm.Rate)).ToArray()}
         fresh.Position = Math.Min(at, fresh.Frames)
@@ -553,6 +625,8 @@ Public Class MainForm
         old.Dispose()
         _editor.CleanUp()              ' versions that were still open a moment ago
         _mixer.Reopen(fresh)
+        _playView.Open(_song, fresh)
+        SetUpPlay()
         _lyrics.Open(_song.Lyrics)
         _head.Invalidate()
         _list.Invalidate()
@@ -580,7 +654,7 @@ Public Class MainForm
             _editor.Copy(_mixer.Chosen, CancellationToken.None)
             _copied = _mixer.Chosen
             UpdateEditBar()
-            _editState.Text = Lang.T("Αντιγράφηκαν ", "Copied ") & Seconds(_copied.Length) & " · " & String.Join(", ", _copied.Tracks.Select(Function(k) Stems.Name(k))) & Lang.T(". Κάνε κλικ εκεί που τα θέλεις και Ctrl+V.", ". Click where you want it, then Ctrl+V.")
+            _editState.Text = Lang.T("Αντιγράφηκαν ", "Copied ") & Seconds(_copied.Length) & " · " & String.Join(", ", _copied.Tracks.Select(Function(k) _song.TrackName(k))) & Lang.T(". Κάνε κλικ εκεί που τα θέλεις και Ctrl+V.", ". Click where you want it, then Ctrl+V.")
             Return True
         Catch ex As Exception
             Log.Write("Copy", ex)
@@ -623,7 +697,7 @@ Public Class MainForm
         End If
         Dim c = _mixer.Chosen
         Dim at = If(c Is Nothing, CLng(Position() * Pcm.Rate), c.From), upTo = at
-        Dim first = If(c Is Nothing OrElse c.Tracks.Count = 0 OrElse c.Tracks.Count = _engine.Tracks, -1, c.Tracks(0))
+        Dim first = If(c Is Nothing OrElse c.Tracks.Count = 0 OrElse c.Tracks.Count = _song.Rows().Count, -1, c.Tracks(0))
         If HasPart() Then
             Dim same = _copied IsNot Nothing AndAlso _copied.From = c.From AndAlso _copied.UpTo = c.UpTo AndAlso _copied.Tracks.SequenceEqual(c.Tracks)
             If same Then at = c.UpTo : upTo = at Else upTo = c.UpTo
@@ -637,7 +711,7 @@ Public Class MainForm
         _mixer.SetChosen(New Selection With {.From = at, .UpTo = at + frames, .Tracks = went})
         _mixer.ShowChosen()
         SeekTo(at / Pcm.Rate)
-        _editState.Text = Lang.T("Μπήκαν ", "Pasted ") & Seconds(frames) & Lang.T(" στο ", " at ") & Fmt.Time(at / Pcm.Rate) & " · " & String.Join(", ", went.Select(Function(k) Stems.Name(k)))
+        _editState.Text = Lang.T("Μπήκαν ", "Pasted ") & Seconds(frames) & Lang.T(" στο ", " at ") & Fmt.Time(at / Pcm.Rate) & " · " & String.Join(", ", went.Select(Function(k) _song.TrackName(k)))
     End Function
 
     Private Async Sub PastePart(over As Boolean)
@@ -720,7 +794,7 @@ Public Class MainForm
     Private Sub ShowResult(report As CleanReport)
         If _engine Is Nothing Then Return
         Dim little = report.RemovedDb < -38
-        Dim where = Enumerable.Range(1, Stems.Count - 1).OrderByDescending(Function(k) report.Share(k)).Where(Function(k) report.Share(k) >= 0.08).Take(3).Select(Function(k) $"{Stems.Name(k)} {CInt(report.Share(k) * 100)}%")
+        Dim where = Enumerable.Range(1, Stems.Count - 1).OrderByDescending(Function(k) report.Share(k)).Where(Function(k) report.Share(k) >= 0.08).Take(3).Select(Function(k) $"{_song.TrackName(k)} {CInt(report.Share(k) * 100)}%")
         _resultText = If(little, Lang.T("Σχεδόν τίποτα δεν βρέθηκε μέσα στη φωνή", "Almost nothing was found in the vocals"),
                          Lang.T("Βγήκαν από τη φωνή: ", "Taken out of the vocals: ") & String.Join(", ", where))
         _resultInfo = Lang.T("Ακούς μόνο τη φωνή, από το ", "You hear only the vocals, from ") & Fmt.Time(report.BusiestSecond) & Lang.T(". Σύγκρινε πριν και μετά.", ". Compare before and after.")
@@ -780,6 +854,10 @@ Public Class MainForm
         If song Is Nothing OrElse _editing OrElse _recorder IsNot Nothing Then Return
         If _job IsNot Nothing OrElse _lyricsJob IsNot Nothing Then
             MsgDialog.Info(Me, Lang.T("Τρέχει ήδη μια εργασία", "Another job is running"), Lang.T("Δοκίμασε μόλις τελειώσει.", "Try again when it is done."))
+            Return
+        End If
+        If song.Has(Stems.Backing) Then
+            MsgDialog.Info(Me, Lang.T("Η φωνή είναι ήδη χωρισμένη", "The vocals are already split"), Lang.T("Ο καθαρισμός γίνεται πριν χωριστούν κύρια και δεύτερες φωνές. Αναίρεσε πρώτα τον διαχωρισμό τους.", "Cleaning comes before splitting lead and backing vocals. Undo that split first."))
             Return
         End If
         Dim gpu = If(_forceCpu, Nothing, BandApart.Gpu.Choose(_set.Device))
@@ -849,6 +927,230 @@ Public Class MainForm
         If _queue.Count > 0 AndAlso _job Is Nothing Then RunQueue()          ' songs that were added while this ran
     End Sub
 
+    ' ---------- tools ----------
+
+    Private Sub ToolsMenu()
+        If _song Is Nothing OrElse _editing OrElse _recorder IsNot Nothing Then Return
+        Dim m As New ContextMenuStrip
+        Dim a = m.Items.Add(Lang.T("Χώρισε κύρια και δεύτερες φωνές…", "Split lead and backing vocals…"), Nothing, Sub() SplitTrack(StemKind.Vocals))
+        a.Enabled = Not _song.Has(Stems.Backing)
+        Dim b = m.Items.Add(Lang.T("Χώρισε τα ντραμς (μπότα, ταμπούρο, τομ, πιατίνια)…", "Split the drums (kick, snare, toms, cymbals)…"), Nothing, Sub() SplitTrack(StemKind.Drums))
+        b.Enabled = Not _song.Has(Stems.Snare)
+        m.Items.Add(CleanName(False), Nothing, Sub() CleanVocals(False))
+        m.Items.Add(CleanName(True), Nothing, Sub() CleanVocals(True))
+        m.Items.Add(New ToolStripSeparator)
+        m.Items.Add(Lang.T("Βρες τον τόνο μου…", "Find my key…"), Nothing, Sub() FindMyKey())
+        m.Items.Add(Lang.T("Φύλλο συγχορδιών…", "Chord sheet…"), Nothing, Sub() ShowSheet())
+        m.Items.Add(Lang.T("Βίντεο καραόκε…", "Karaoke video…"), Nothing, Sub() ShowExport(3))
+        m.Items.Add(New ToolStripSeparator)
+        m.Items.Add(Lang.T("Mashup: φωνή από ένα, μουσική από άλλο…", "Mashup: voice of one, music of another…"), Nothing, Sub() MakeMashup())
+        ShowMenu(m, _tools)
+    End Sub
+
+    ''' <summary>Splits the vocals or the drums further. Can be undone like an edit.</summary>
+    Private Async Sub SplitTrack(track As Integer)
+        Await SplitTrackAsync(track)
+    End Sub
+
+    Private Async Function SplitTrackAsync(track As Integer) As Task
+        Dim song = _song
+        If song Is Nothing OrElse _editing OrElse _recorder IsNot Nothing Then Return
+        If _job IsNot Nothing OrElse _lyricsJob IsNot Nothing Then
+            MsgDialog.Info(Me, Lang.T("Τρέχει ήδη μια εργασία", "Another job is running"), Lang.T("Δοκίμασε μόλις τελειώσει.", "Try again when it is done."))
+            Return
+        End If
+        Dim vocals = track = StemKind.Vocals
+        Dim spec = If(vocals, ModelSpec.LeadBacking, ModelSpec.DrumPieces)
+        Dim reason = If(vocals, Lang.T("Ένα μικρό μοντέλο ξεχωρίζει τον κύριο τραγουδιστή από τις δεύτερες φωνές.", "A small model tells the lead singer from the backing vocals."),
+                        Lang.T("Ένα μοντέλο χωρίζει τα ντραμς σε μπότα, ταμπούρο, τομ και πιατίνια. Για προσωπική χρήση.", "A model splits the drums into kick, snare, toms and cymbals. For personal use."))
+        If Not DownloadDialog.Ensure(Me, {"onnxruntime", "directml", spec.AssetId}, reason) Then Return
+        Dim gpu = If(_forceCpu, Nothing, BandApart.Gpu.Choose(_set.Device))
+        _job = New CancellationTokenSource
+        _card.Title = song.Title
+        _card.Detail = "" : _card.Fraction = 0 : _card.Waiting = 0
+        _card.Visible = True
+        Dim report As IProgress(Of JobProgress) = New Progress(Of JobProgress)(
+            Sub(p)
+                If _job Is Nothing OrElse _job.IsCancellationRequested Then Return
+                _card.Detail = p.Stage & If(p.Detail <> "", " · " & p.Detail, "")
+                _card.Fraction = p.Fraction
+                _card.Invalidate()
+            End Sub)
+        Dim made As String() = Nothing, failure As Exception = Nothing
+        Dim files = String.Join("|", song.Files), watch = Stopwatch.StartNew()
+        Log.Write($"Split {Stems.Ids(track)} with {spec.Name} on {If(gpu Is Nothing, "CPU", gpu.Name)}")
+        Try
+            Dim ct = _job.Token
+            made = Await Task.Run(Function() Job.SplitTrack(song, track, If(gpu Is Nothing, -1, gpu.Index), Sub(p) report.Report(p), ct))
+            Log.Write($"Split done in {watch.Elapsed.TotalSeconds:0} s")
+        Catch ex As OperationCanceledException
+        Catch ex As Exception
+            Log.Write("Split", ex)
+            failure = ex
+        End Try
+        _job.Dispose()
+        _job = Nothing
+        _card.Visible = False
+        If IsDisposed Then Return
+        If made IsNot Nothing AndAlso Not _closing Then
+            Dim kinds = Job.SplitKinds(track)
+            Dim name = If(vocals, Lang.T("Διαχωρισμός φωνών", "Split vocals"), Lang.T("Διαχωρισμός ντραμς", "Split drums"))
+            If String.Join("|", song.Files) <> files OrElse _editing OrElse _recorder IsNot Nothing Then
+                failure = New InvalidOperationException(Lang.T("Το τραγούδι άλλαξε στο μεταξύ. Δοκίμασε ξανά.", "The song was changed in the meantime. Try again."))
+            ElseIf song Is _song Then
+                Await EditAsync(name, Sub(ct) _editor.ApplySplit(kinds, made, name), Nothing)
+                If song Is _song AndAlso Not _tabEdit.Checked Then ShowTab(0)
+            Else
+                Try
+                    Await Task.Run(Sub() Call New SongEditor(song).ApplySplit(kinds, made, name))
+                Catch ex As Exception
+                    Log.Write("Split", ex)
+                    failure = ex
+                End Try
+            End If
+        End If
+        For Each f In If(made, Array.Empty(Of String)())
+            Try
+                If File.Exists(f) Then File.Delete(f)
+            Catch ex As Exception
+                Log.Write("Temporary file", ex)
+            End Try
+        Next
+        If _closing Then
+            Close()
+            Return
+        End If
+        If failure IsNot Nothing Then MsgDialog.Fail(Me, Lang.T("Ο διαχωρισμός δεν έγινε", "The split was not made"), If(TypeOf failure Is GpuFailedException, Lang.T("Δεν έφτασε η μνήμη της κάρτας γραφικών. Κλείσε παιχνίδια και άλλα βαριά προγράμματα και δοκίμασε ξανά.", "The graphics card did not have enough memory. Close games and other heavy programs and try again.") & vbCrLf & vbCrLf, "") & failure.Message.Split({CChar(vbCr), CChar(vbLf)})(0))
+        If _queue.Count > 0 AndAlso _job Is Nothing Then RunQueue()
+    End Function
+
+    Private Sub FindMyKey()
+        If _song Is Nothing OrElse _editing OrElse _recorder IsNot Nothing Then Return
+        _player.Pause()
+        UpdateButtons()
+        Using d As New KeyDialog(_song, _set)
+            If d.ShowDialog(Me) <> DialogResult.OK Then Return
+            _pitch.Value = d.Shift
+        End Using
+        SetPitch()
+    End Sub
+
+    Private Sub MakeMashup()
+        If _songs.Count < 2 Then
+            MsgDialog.Info(Me, "Mashup", Lang.T("Χρειάζονται δύο τραγούδια στη βιβλιοθήκη. Άνοιξε άλλο ένα πρώτα.", "It needs two songs in the library. Open another one first."))
+            Return
+        End If
+        Using d As New MashupDialog(_songs, _song)
+            If d.ShowDialog(Me) <> DialogResult.OK Then Return
+            _songs.Insert(0, d.Result)
+            RefreshList(d.Result)
+        End Using
+    End Sub
+
+    ' ---------- playing along ----------
+
+    Private _capoNow As Integer
+
+    ''' <summary>Chords, instrument and capo of the Play page.</summary>
+    Private Sub SetUpPlay()
+        If _song Is Nothing Then Return
+        Dim shift = CInt(_pitch.Value), piano = _instrument.Value = "piano"
+        Dim best = Shapes.BestCapo(Analyzer.Shown(_song.Analysis, shift, False), Analyzer.Transpose(_song.Analysis.Key, shift))
+        _capo.Clear()
+        _capo.Add("auto", Lang.T("Καπό: αυτόματα", "Capo: auto") & " (" & If(best = 0, "–", best.ToString()) & ")")
+        _capo.Add("0", Lang.T("Χωρίς καπό", "No capo"))
+        For i = 1 To 7 : _capo.Add(i.ToString(), Lang.T("Καπό στο ", "Capo ") & i) : Next
+        _capo.Value = _set.PlayCapo
+        _capo.Enabled = Not piano
+        _capoNow = If(piano, 0, If(_capo.Value = "auto", best, Integer.Parse(_capo.Value)))
+        _playView.Configure(shift, _set.FullChords, _capoNow, piano)
+    End Sub
+
+    Private Sub LoopPart(i As Integer)
+        Dim p = _song.Analysis.Parts(i)
+        Dim a = CLng(p.Start * Pcm.Rate), b = CLng(Math.Min(p.Finish, _song.Seconds) * Pcm.Rate)
+        If _engine.LoopOn AndAlso _engine.LoopStart = a AndAlso _engine.LoopEnd = b Then
+            StopPractice(False)
+            _engine.LoopOn = False
+        Else
+            _engine.LoopStart = a
+            _engine.LoopEnd = b
+            _engine.LoopOn = True
+            SeekTo(p.Start)
+        End If
+        UpdateButtons()
+        _mixer.Invalidate()
+        _playView.Invalidate()
+    End Sub
+
+    Private Sub PartMenu(i As Integer)
+        If Not CanChangeChords() Then Return
+        Dim parts = _song.Analysis.Parts, m As New ContextMenuStrip With {.ShowImageMargin = True}
+        For Each kind In SongPart.Kinds
+            Dim k = kind
+            m.Items.Add(New ToolStripMenuItem(SongPart.NameOf_(k), Nothing, Sub() ChangeParts(Sub(all) all(i).Kind = k)) With {.Checked = parts(i).Kind = k})
+        Next
+        m.Items.Add(New ToolStripSeparator)
+        m.Items.Add(Lang.T("Επανάληψη", "Loop"), Nothing, Sub() LoopPart(i))
+        If parts.Count > 1 Then m.Items.Add(If(i = 0, Lang.T("Ένωση με το επόμενο", "Join with the next"), Lang.T("Ένωση με το προηγούμενο", "Join with the one before")), Nothing,
+            Sub() ChangeParts(Sub(all)
+                                  Dim first = Math.Max(0, i - 1)
+                                  all(first).Finish = all(first + 1).Finish
+                                  all.RemoveAt(first + 1)
+                              End Sub))
+        If _pos > parts(i).Start + 1 AndAlso _pos < parts(i).Finish - 1 Then m.Items.Add(Lang.T("Κόψ' το εδώ που παίζει", "Split where it is playing"), Nothing,
+            Sub() ChangeParts(Sub(all)
+                                  Dim cut = _song.Analysis.Beats.OrderBy(Function(b) Math.Abs(b - _pos)).DefaultIfEmpty(_pos).First()
+                                  all.Insert(i + 1, New SongPart With {.Start = cut, .Finish = all(i).Finish, .Kind = all(i).Kind})
+                                  all(i).Finish = cut
+                              End Sub))
+        Theme.StyleMenu(m)
+        AddHandler m.Closed, Sub() BeginInvoke(Sub() m.Dispose())
+        m.Show(_playView, _playView.PartPoint(i))
+    End Sub
+
+    Private ReadOnly Property _pos As Double
+        Get
+            Return Position()
+        End Get
+    End Property
+
+    Private Sub ChangeParts(change As Action(Of List(Of SongPart)))
+        If Not CanChangeChords() Then Return
+        HideResult()
+        Dim parts = _song.Analysis.Parts.Select(Function(p) New SongPart With {.Start = p.Start, .Finish = p.Finish, .Kind = p.Kind}).ToList()
+        change(parts)
+        Try
+            _editor.SetParts(parts, ChordName())
+        Catch ex As Exception
+            Log.Write("Parts", ex)
+            MsgDialog.Fail(Me, Lang.T("Η αλλαγή δεν έγινε", "The change was not made"), ex.Message)
+        End Try
+        ChordsChanged()
+    End Sub
+
+    Private Function SheetInfo() As String
+        Dim shift = CInt(_pitch.Value), key = Analyzer.Transpose(_song.Analysis.Key, shift)
+        Dim info As New List(Of String)
+        If key <> "" Then info.Add(Lang.T("Τονικότητα ", "Key ") & Analyzer.Spell(key, key))
+        If _song.Analysis.Bpm > 0 Then info.Add(CInt(_song.Analysis.Bpm) & " BPM")
+        If _capoNow > 0 Then info.Add(Lang.T("Καπό στο ", "Capo ") & _capoNow)
+        Return String.Join("  ·  ", info)
+    End Function
+
+    Private Sub ShowSheet()
+        If _song Is Nothing OrElse _editing Then Return
+        SetUpPlay()
+        Dim chords = Analyzer.Shown(_song.Analysis, CInt(_pitch.Value) - _capoNow, _set.FullChords)
+        If chords.Count = 0 Then
+            MsgDialog.Info(Me, Lang.T("Φύλλο συγχορδιών", "Chord sheet"), Lang.T("Δεν βρέθηκαν συγχορδίες σε αυτό το τραγούδι.", "No chords were found in this song."))
+            Return
+        End If
+        Using d As New SheetDialog(_song, chords, SheetInfo())
+            d.ShowDialog(Me)
+        End Using
+    End Sub
+
     Private Async Sub ShiftTrack(track As Integer, ms As Integer)
         Dim name = Lang.T("Μετακίνηση", "Shift")
         Await EditAsync(name, Sub(ct) _editor.Shift(track, ms, name, ct), _mixer.Chosen)
@@ -885,6 +1187,10 @@ Public Class MainForm
 
     Private Shared Function ChordName() As String
         Return Lang.T("Αλλαγή συγχορδίας", "Change chord")
+    End Function
+
+    Private Shared Function IsSplit(name As String) As Boolean
+        Return name IsNot Nothing AndAlso (name = Lang.T("Διαχωρισμός φωνών", "Split vocals") OrElse name = Lang.T("Διαχωρισμός ντραμς", "Split drums"))
     End Function
 
     Private Function CanChangeChords() As Boolean
@@ -945,6 +1251,7 @@ Public Class MainForm
 
     Private Sub ChordsChanged()
         _mixer.Redraw()
+        SetUpPlay()
         _head.Invalidate()
         UpdateEditBar()
         Tick()
@@ -977,9 +1284,16 @@ Public Class MainForm
             HideResult()
             _editor.ReplaceChords(found, ChordName())
         Else
-            song.Analysis.Key = found.Key
-            song.Analysis.Chords = found.Chords
-            song.Analysis.ChordVersion = found.ChordVersion
+            ' chords that are already of the new kind may have been corrected by hand: they stay
+            If song.Analysis.ChordVersion < found.ChordVersion Then
+                song.Analysis.Key = found.Key
+                song.Analysis.Chords = found.Chords
+                song.Analysis.ChordVersion = found.ChordVersion
+            End If
+            If song.Analysis.PartsVersion < found.PartsVersion Then
+                song.Analysis.Parts = found.Parts
+                song.Analysis.PartsVersion = found.PartsVersion
+            End If
             SaveSong()
         End If
         ChordsChanged()
@@ -1099,6 +1413,8 @@ Public Class MainForm
         _mixer.ChordShift = 0
         _mixer.FullChords = _set.FullChords
         _mixer.Open(song, _engine)
+        _playView.Open(song, _engine)
+        SetUpPlay()
         _lyrics.Open(song.Lyrics)
         _songPanel.Visible = True
         _empty.Visible = False
@@ -1110,7 +1426,7 @@ Public Class MainForm
         Catch ex As Exception
             Log.Write("Waveforms", ex)      ' the song can have been deleted meanwhile
         End Try
-        If song Is _song AndAlso song.Analysis.ChordVersion < Analyzer.ChordVersion Then Await FindChordsAsync(False)
+        If song Is _song AndAlso (song.Analysis.ChordVersion < Analyzer.ChordVersion OrElse song.Analysis.PartsVersion < Analyzer.PartsVersion) Then Await FindChordsAsync(False)
     End Sub
 
     Private Sub CloseSong()
@@ -1121,6 +1437,7 @@ Public Class MainForm
         _player?.Dispose()
         _player = Nothing
         _mixer.Open(Nothing, Nothing)
+        _playView.Open(Nothing, Nothing)
         _lyrics.Open(Nothing)
         _engine?.Dispose()
         _engine = Nothing
@@ -1185,7 +1502,7 @@ Public Class MainForm
         Catch ex As Exception
             Log.Write("Delete " & song.Folder, ex)
             MsgDialog.Fail(Me, Lang.T("Δεν διαγράφηκε εντελώς", "It was not removed completely"), ex.Message)
-            If File.Exists(Path.Combine(song.Folder, "song.json")) AndAlso song.StemFiles().All(Function(f) File.Exists(f)) Then
+            If File.Exists(Path.Combine(song.Folder, "song.json")) AndAlso song.IsComplete() Then
                 RefreshList(song)
                 Return
             End If
@@ -1354,7 +1671,13 @@ Public Class MainForm
             Return
         End If
         Try
-            If _player.Playing Then _player.Pause() Else _player.Play()
+            If _player.Playing Then
+                _player.Pause()
+            Else
+                If _engine.Position >= _engine.Frames - 100 Then _engine.Position = 0
+                If _set.CountIn AndAlso _song.Analysis.Bpm > 0 Then _engine.CountIn(60 / _song.Analysis.Bpm / _engine.Speed)
+                _player.Play()
+            End If
         Catch ex As Exception
             Log.Write("Sound device", ex)
             MsgDialog.Fail(Me, Lang.T("Δεν βρέθηκε συσκευή ήχου", "No sound device"), Lang.T("Έλεγξε ότι υπάρχουν ηχεία ή ακουστικά και ότι είναι ενεργά στα Windows.", "Check that speakers or headphones are connected and enabled in Windows.") & vbCrLf & vbCrLf & ex.Message)
@@ -1442,6 +1765,7 @@ Public Class MainForm
         _engine.Semitones = _pitch.Value
         If _mixer.ChordShift <> CInt(_pitch.Value) Then
             _mixer.ChordShift = CInt(_pitch.Value)
+            SetUpPlay()
             _mixer.Redraw()
             _head.Invalidate()
         End If
@@ -1476,7 +1800,13 @@ Public Class MainForm
         If _song Is Nothing OrElse _player Is Nothing Then Return
         Dim t = Position()
         Dim playing = _player.Playing
-        If _mixer.Visible Then _mixer.Tick(t, playing) Else _lyrics.Tick(t)
+        If _mixer.Visible Then
+            _mixer.Tick(t, playing)
+        ElseIf _playPage.Visible Then
+            _playView.Tick(t, _engine.Counting)
+        Else
+            _lyrics.Tick(t)
+        End If
         If _recorder IsNot Nothing Then RecordingTick(t, playing)
         If _engine.RampUp AndAlso Math.Abs(_engine.Speed - _speed.Value) > 0.001 Then _speed.Value = _engine.Speed
         If Math.Abs(_lastSpeed - _speed.Value) > 0.001 Then _lastSpeed = _speed.Value : _head.Invalidate()
@@ -1572,10 +1902,10 @@ Public Class MainForm
 
     ' ---------- dialogs ----------
 
-    Private Sub ShowExport()
+    Private Sub ShowExport(Optional kind As Integer = 0)
         If _song Is Nothing OrElse _editing OrElse _recorder IsNot Nothing Then Return
         If Not DownloadDialog.Ensure(Me, {"ffmpeg"}, Lang.T("Η εξαγωγή χρειάζεται το FFmpeg.", "Exporting needs FFmpeg.")) Then Return
-        Using d As New ExportDialog(_song, _engine.State, _speed.Value, _pitch.Value, _set)
+        Using d As New ExportDialog(_song, _engine.State, _speed.Value, _pitch.Value, _set, kind)
             d.ShowDialog(Me)
         End Using
     End Sub
@@ -1605,22 +1935,23 @@ Public Class MainForm
             Case Keys.L : ToggleLoop() : Return True
             Case Keys.K : ToggleKaraoke() : Return True
             Case Keys.Control Or Keys.O : PickFiles() : Return True
-            Case Keys.Control Or Keys.Z : If _tabEdit.Checked OrElse (_tabMixer.Checked AndAlso _editor?.UndoName = ChordName()) Then UndoEdit() : Return True
-            Case Keys.Control Or Keys.Y : If _tabEdit.Checked OrElse (_tabMixer.Checked AndAlso _editor?.RedoName = ChordName()) Then RedoEdit() : Return True
+            Case Keys.Control Or Keys.Z : If _tabEdit.Checked OrElse ((_tabMixer.Checked OrElse _tabPlay.Checked) AndAlso _editor?.UndoName = ChordName()) OrElse (_tabMixer.Checked AndAlso IsSplit(_editor?.UndoName)) Then UndoEdit() : Return True
+            Case Keys.Control Or Keys.Y : If _tabEdit.Checked OrElse ((_tabMixer.Checked OrElse _tabPlay.Checked) AndAlso _editor?.RedoName = ChordName()) OrElse (_tabMixer.Checked AndAlso IsSplit(_editor?.RedoName)) Then RedoEdit() : Return True
             Case Keys.Control Or Keys.X : If _tabEdit.Checked Then CutPart() : Return True
             Case Keys.Control Or Keys.C : If _tabEdit.Checked Then CopyPart() : Return True
             Case Keys.Control Or Keys.V : If _tabEdit.Checked Then PastePart(False) : Return True
             Case Keys.Control Or Keys.Shift Or Keys.V : If _tabEdit.Checked Then PastePart(True) : Return True
             Case Keys.Control Or Keys.A
-                If _tabEdit.Checked AndAlso _engine IsNot Nothing Then _mixer.SetChosen(New Selection With {.From = 0, .UpTo = _engine.Frames, .Tracks = Enumerable.Range(0, _engine.Tracks).ToList()}) : Return True
+                If _tabEdit.Checked AndAlso _engine IsNot Nothing Then _mixer.SetChosen(New Selection With {.From = 0, .UpTo = _engine.Frames, .Tracks = _song.Rows()}) : Return True
             Case Keys.R
                 If _tabEdit.Checked Then ToggleRecording() : Return True
             Case Keys.Delete
                 If _tabEdit.Checked AndAlso HasPart() Then DeletePart() : Return True
                 If _list.Focused AndAlso _song IsNot Nothing Then DeleteSong(_song) : Return True
-            Case Keys.D1 To Keys.D7, Keys.Shift Or Keys.D1 To Keys.Shift Or Keys.D7
-                Dim k = (keyData And Keys.KeyCode) - Keys.D1
-                If _engine IsNot Nothing AndAlso k < _engine.Tracks Then
+            Case Keys.D1 To Keys.D9, Keys.Shift Or Keys.D1 To Keys.Shift Or Keys.D9
+                Dim row = (keyData And Keys.KeyCode) - Keys.D1
+                If _engine IsNot Nothing AndAlso row < _song.Rows().Count Then
+                    Dim k = _song.Rows()(row)
                     If (keyData And Keys.Shift) <> 0 Then _engine.State.Solo(k) = Not _engine.State.Solo(k) Else _engine.State.Mute(k) = Not _engine.State.Mute(k)
                     MixChanged()
                     _mixer.Redraw()
@@ -1731,6 +2062,76 @@ Public Class MainForm
         Return If(_chordTask Is Nothing, Nothing, "the search did not end")
     End Function
 
+    ''' <summary>The Play page: parts by mouse, count-in, instruments. Says what went wrong, or Nothing.</summary>
+    Friend Function TestPlayPage() As String
+        ShowTab(3)
+        Dim real = _song.Analysis.Parts
+        ' the test song is short: three parts by hand
+        Dim third = _song.Seconds / 3
+        _song.Analysis.Parts = New List(Of SongPart) From {New SongPart With {.Start = 0, .Finish = third, .Kind = "intro"}, New SongPart With {.Start = third, .Finish = 2 * third, .Kind = "verse"}, New SongPart With {.Start = 2 * third, .Finish = _song.Seconds, .Kind = "chorus"}}
+        _playView.Refresh()
+        Dim click = Sub(p As Point, message As Integer)
+                        SendMessage(_playView.Handle, message, New IntPtr(1), New IntPtr((p.Y << 16) Or (p.X And &HFFFF)))
+                        SendMessage(_playView.Handle, &H202, IntPtr.Zero, New IntPtr((p.Y << 16) Or (p.X And &HFFFF)))
+                    End Sub
+        click(_playView.PartPoint(1), &H201)
+        If Math.Abs(Position() - third) > 0.05 Then Return "the click did not go to the part"
+        click(_playView.PartPoint(2), &H203)          ' double-click
+        If Not _engine.LoopOn OrElse Math.Abs(_engine.LoopStart / Pcm.Rate - 2 * third) > 0.05 Then Return "the double-click did not loop the part"
+        LoopPart(2)
+        If _engine.LoopOn Then Return "the loop did not go off"
+        SeekTo(third + 0.5)
+        _capo.Value = "auto"
+        TestShot?.Invoke()
+        ChangeParts(Sub(all) all(1).Kind = "solo")
+        If _song.Analysis.Parts(1).Kind <> "solo" OrElse _editor.UndoName <> ChordName() Then Return "the part was not renamed"
+        _editor.Undo()
+        ChordsChanged()
+        If _song.Analysis.Parts(1).Kind <> "verse" Then Return "renaming a part was not undone"
+        Dim was = _instrument.Value
+        _instrument.Value = "piano" : SetUpPlay()
+        If _capo.Enabled Then Return "a piano has no capo"
+        TestShot?.Invoke()
+        _instrument.Value = was : SetUpPlay()
+        _song.Analysis.Parts = real
+        SaveSong()
+        Return Nothing
+    End Function
+
+    ''' <summary>Both extra splits from the menu, and back.</summary>
+    Friend Async Function TestSplits() As Task(Of String)
+        ShowTab(0)
+        Dim files = String.Join("|", _song.Files)
+        Await SplitTrackAsync(StemKind.Vocals)
+        If Not _song.Has(Stems.Backing) Then Return "no backing vocals"
+        Await SplitTrackAsync(StemKind.Drums)
+        If _song.Rows().Count <> 10 OrElse _mixer.Rows().Count <> 10 Then Return "expected 10 tracks, got " & _song.Rows().Count
+        ' together they are what they were
+        Dim l() As Single = Nothing, r() As Single = Nothing, sum(44099) As Single, n = CInt(_song.Seconds / 2) * 44100L
+        For Each k In Job.SplitKinds(StemKind.Drums)
+            SongEditor.ReadPart(_song.TrackFile(k), n, 44100, l, r)
+            For i = 0 To 44099 : sum(i) += l(i) : Next
+        Next
+        SongEditor.ReadPart(Path.Combine(_song.Folder, files.Split("|"c)(1)), n, 44100, l, r)
+        For i = 0 To 44099
+            If Math.Abs(sum(i) - l(i)) > 0.001 Then Return "the pieces do not add up to the drums"
+        Next
+        Await Task.Delay(1500)
+        TestShot?.Invoke()
+        Dim m As New Message
+        For i = 1 To 2
+            ProcessCmdKey(m, Keys.Control Or Keys.Z)
+            Await Task.Delay(50)
+            While _editing : Await Task.Delay(50) : End While
+        Next
+        Return If(String.Join("|", _song.Files) = files, Nothing, "undo did not bring the whole tracks back")
+    End Function
+
+    Friend Function TestSheet() As SheetDialog
+        SetUpPlay()
+        Return New SheetDialog(_song, Analyzer.Shown(_song.Analysis, 0, True), SheetInfo())
+    End Function
+
     Friend Function TestChords() As String
         Dim files = String.Join("|", _song.Files), names = String.Join(" ", _song.Analysis.Chords.Select(Function(c) c.Name))
         If _song.Analysis.ChordVersion <> Analyzer.ChordVersion Then Return "the chords are from the old version"
@@ -1819,7 +2220,7 @@ Public Class MainForm
     ''' <summary>Edits like a user would and says what went wrong, or Nothing.</summary>
     Friend Async Function TestEdit() As Task(Of String)
         Dim before = _song.Seconds, files = String.Join(",", _song.Files)
-        _mixer.SetChosen(New Selection With {.From = 2 * 44100L, .UpTo = 4 * 44100L, .Tracks = Enumerable.Range(0, _engine.Tracks).ToList()})
+        _mixer.SetChosen(New Selection With {.From = 2 * 44100L, .UpTo = 4 * 44100L, .Tracks = _song.Rows()})
         CopyPart()
         Await EditAsync(Lang.T("Διαγραφή", "Delete"), Sub(ct) _editor.Delete(_mixer.Chosen, "d", ct), Nothing)
         If Math.Abs(_song.Seconds - (before - 2)) > 0.02 Then Return "delete: " & _song.Seconds
@@ -1838,7 +2239,7 @@ Public Class MainForm
         If String.Join(",", _song.Files) <> files Then Return "undo did not bring the original back"
         Dim tone = Enumerable.Range(0, 5 * 44100).Select(Function(i) CSng(0.3 * Math.Sin(i * 0.06) * Math.Sin(i * 0.00012))).ToArray()
         Await EditAsync("r", Sub(ct) _editor.AddRecording(tone, tone, 12 * 44100L, "r", ct), Nothing)
-        If _engine.Tracks <> 7 Then Return "the recording has no track"
+        If _song.Rows().Count <> 7 Then Return "the recording has no track"
         _mixer.SetChosen(New Selection With {.From = 5 * 44100L, .UpTo = 11 * 44100L, .Tracks = New List(Of Integer) From {1, 2, 3}})
         Return Nothing
     End Function

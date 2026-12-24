@@ -10,9 +10,16 @@ End Enum
 Public Module Stems
     ''' <summary>What the separation makes.</summary>
     Public Const Count As Integer = 6
-    ''' <summary>With the user's own recording.</summary>
-    Public Const Tracks As Integer = 7
-    Public ReadOnly Ids As String() = {"vocals", "drums", "bass", "guitar", "piano", "other", "recording"}
+    ''' <summary>All kinds of tracks a song can have: also the user's recording and what the extra splits make.</summary>
+    Public Const Tracks As Integer = 11
+    Public Const Recording As Integer = 6
+    Public Const Backing As Integer = 7
+    Public Const Snare As Integer = 8
+    Public Const Toms As Integer = 9
+    Public Const Cymbals As Integer = 10
+    ''' <summary>From top to bottom in the mixer.</summary>
+    Public ReadOnly Order As Integer() = {0, 7, 1, 8, 9, 10, 2, 3, 4, 5, 6}
+    Public ReadOnly Ids As String() = {"vocals", "drums", "bass", "guitar", "piano", "other", "recording", "backing", "snare", "toms", "cymbals"}
 
     Public Function Name(k As Integer) As String
         Select Case k
@@ -22,6 +29,10 @@ Public Module Stems
             Case 3 : Return Lang.T("Κιθάρα", "Guitar")
             Case 4 : Return Lang.T("Πιάνο", "Piano")
             Case 5 : Return Lang.T("Άλλα όργανα", "Other")
+            Case Backing : Return Lang.T("Δεύτερες φωνές", "Backing vocals")
+            Case Snare : Return Lang.T("Ταμπούρο", "Snare")
+            Case Toms : Return Lang.T("Τομ", "Toms")
+            Case Cymbals : Return Lang.T("Πιατίνια", "Cymbals")
             Case Else : Return Lang.T("Ηχογράφηση", "Recording")
         End Select
     End Function
@@ -43,13 +54,24 @@ Public Class ModelSpec
     ''' <summary>The song is brought to a standard level before the network hears it.</summary>
     Public Property Level As Boolean
 
+    ''' <summary>Has only steps that a graphics card can do; the log says when one of them runs elsewhere after all.</summary>
+    Public Property WholeOnGpu As Boolean
+
+    ''' <summary>Splits the vocals: returns everything but the lead voice.</summary>
+    Public Shared ReadOnly LeadBacking As New ModelSpec With {.Id = "kara", .Name = "UVR KARA 2", .AssetId = "model-kara", .Chunk = 261120, .HopLength = 245760,
+        .Fade = 15360, .LeadIn = 15360, .Order = {StemKind.Vocals}, .WholeOnGpu = True}
+
+    ''' <summary>Splits the drums: kick, snare, toms, cymbals.</summary>
+    Public Shared ReadOnly DrumPieces As New ModelSpec With {.Id = "drums", .Name = "MDX23C DrumSep", .AssetId = "model-drums", .Chunk = 130560, .HopLength = 65280,
+        .Fade = 65280, .LeadIn = 65280, .Order = {CType(0, StemKind), CType(1, StemKind), CType(2, StemKind), CType(3, StemKind)}, .Spectral = True, .WholeOnGpu = True}
+
     ''' <summary>Knows only "voice" and "everything else". A second opinion on the vocals, see VocalCleaner.</summary>
     Public Shared ReadOnly VocalsOnly As New ModelSpec With {.Id = "vocals", .Name = "Kim Vocal 2", .AssetId = "model-vocals", .Chunk = 261120, .HopLength = 245760,
         .Fade = 15360, .LeadIn = 15360, .Order = {StemKind.Vocals}}
 
     ''' <summary>The big second opinion. Its file holds only the weights here; how they are used is in the app, see Separator.MapFor.</summary>
     Public Shared ReadOnly VocalsBig As New ModelSpec With {.Id = "vocals-big", .Name = "Mel-RoFormer", .AssetId = "model-vocals-big", .Chunk = 352800, .HopLength = 176400,
-        .Fade = 88200, .LeadIn = 88200, .Order = {StemKind.Vocals}, .Spectral = True, .SpectrumHop = 441}
+        .Fade = 88200, .LeadIn = 88200, .Order = {StemKind.Vocals}, .Spectral = True, .SpectrumHop = 441, .WholeOnGpu = True}
 
     Public Shared Function Vocals(big As Boolean) As ModelSpec
         Return If(big, VocalsBig, VocalsOnly)

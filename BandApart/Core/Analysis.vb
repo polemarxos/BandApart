@@ -14,6 +14,9 @@ Public Class SongAnalysis
     Public Property Chords As New List(Of ChordSpan)
     ''' <summary>0 for songs from before the app knew more than major and minor.</summary>
     Public Property ChordVersion As Integer
+    ''' <summary>Intro, verse, chorus ...</summary>
+    Public Property Parts As New List(Of SongPart)
+    Public Property PartsVersion As Integer
 End Class
 
 ''' <summary>Tempo, beats, key and chords, worked out from the separated stems (cleaner than from the full song).</summary>
@@ -21,6 +24,7 @@ Public Module Analyzer
     Private ReadOnly Notes As String() = {"C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"}
 
     Public Const ChordVersion As Integer = 2
+    Public Const PartsVersion As Integer = 1
 
     ''' <summary>Only key and chords, for a song whose beats are known.</summary>
     Public Function KeyAndChords(files As String(), beats As List(Of Double), ct As CancellationToken) As SongAnalysis
@@ -28,7 +32,8 @@ Public Module Analyzer
         Try
             For i = 0 To Stems.Count - 1 : r(i) = New PcmReader(files(i)) : Next
             Dim chroma = ChromaFrames(r, r.Max(Function(x) x.Frames), ct)
-            Return New SongAnalysis With {.Key = EstimateKey(chroma.Item1), .Chords = FindChords(chroma.Item1, chroma.Item2, chroma.Item3, beats), .ChordVersion = ChordVersion}
+            Return New SongAnalysis With {.Key = EstimateKey(chroma.Item1), .Chords = FindChords(chroma.Item1, chroma.Item2, chroma.Item3, beats), .ChordVersion = ChordVersion,
+                .Parts = Structure_.Find(chroma.Item1, Structure_.Loudness(r, chroma.Item1.Length, ChromaHop), chroma.Item3, beats), .PartsVersion = PartsVersion}
         Finally
             For Each x In r : x?.Dispose() : Next
         End Try
@@ -62,6 +67,8 @@ Public Module Analyzer
             res.Key = EstimateKey(chroma.Item1)
             res.Chords = FindChords(chroma.Item1, chroma.Item2, chroma.Item3, res.Beats)
             res.ChordVersion = ChordVersion
+            res.Parts = Structure_.Find(chroma.Item1, Structure_.Loudness(r, chroma.Item1.Length, ChromaHop), chroma.Item3, res.Beats)
+            res.PartsVersion = PartsVersion
         Finally
             For Each x In r : x?.Dispose() : Next
         End Try
@@ -412,6 +419,10 @@ Public Module Analyzer
     End Function
 
     ' ---------- names ----------
+
+    Public Function TonesOf(kind As String) As Integer()
+        Return If(Kinds.Where(Function(k) k.Name = kind).Select(Function(k) k.Tones).FirstOrDefault(), Kinds(0).Tones)
+    End Function
 
     Private ReadOnly Sharps As String() = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"}
     Private ReadOnly Flats As String() = {"C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"}

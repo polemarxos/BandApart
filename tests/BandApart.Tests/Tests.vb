@@ -21,14 +21,18 @@ Public Class CoreTests
         Next
     End Sub
 
-    <Fact> Public Sub Fft7680_MatchesTheDefinitionAndComesBack()
-        Dim f As New Fft7680, a = Noise(7680, 1), b = Noise(7680, 2)
+    <Fact> Public Sub LongFft_MatchesTheDefinitionAndComesBack()
+        For Each f In {New LongFft(15, 512), New LongFft(5, 1024)} : LongFftWorks(f) : Next
+    End Sub
+
+    Private Shared Sub LongFftWorks(f As LongFft)
+        Dim a = Noise(f.Size, 1), b = Noise(f.Size, 2)
         Dim re = CType(a.Clone(), Single()), im = CType(b.Clone(), Single())
         f.Forward(re, im)
-        For Each k In {0, 1, 511, 512, 3000, 7679}
+        For Each k In {0, 1, 511, 512, 3000, f.Size - 1}
             Dim x = 0.0, y = 0.0
-            For i = 0 To 7679
-                Dim w = -2 * Math.PI * (CLng(i) * k Mod 7680) / 7680
+            For i = 0 To f.Size - 1
+                Dim w = -2 * Math.PI * (CLng(i) * k Mod f.Size) / f.Size
                 x += a(i) * Math.Cos(w) - b(i) * Math.Sin(w)
                 y += a(i) * Math.Sin(w) + b(i) * Math.Cos(w)
             Next
@@ -36,7 +40,7 @@ Public Class CoreTests
             Assert.InRange(im(k) - y, -0.002, 0.002)
         Next
         f.Inverse(re, im)
-        For i = 0 To 7679 : Assert.InRange(re(i) - a(i), -0.00001F, 0.00001F) : Next
+        For i = 0 To f.Size - 1 : Assert.InRange(re(i) - a(i), -0.00001F, 0.00001F) : Next
     End Sub
 
     <Theory>
@@ -361,6 +365,19 @@ Public Class RealTests
         End Using
     End Sub
 
+    ''' <summary>The split of drums whose pieces are known (BANDAPART_IT/drums.pcm), and of the vocals.</summary>
+    <Fact> Public Sub SplitTracks()
+        If Root Is Nothing OrElse Not Environment.GetEnvironmentVariable("BANDAPART_MODELS").Contains("split") Then Return
+        Paths.BaseDir = Path.Combine(Root, "home")
+        For Each track In {1, 0}
+            Dim s As New Song With {.Folder = Path.Combine(Root, "splitsong"), .Seconds = 17}
+            Directory.CreateDirectory(s.Folder)
+            File.Copy(Path.Combine(Root, If(track = 1, "drums.pcm", "voices.pcm")), s.TrackFile(track), True)
+            Dim made = Job.SplitTrack(s, track, -1, Nothing, CancellationToken.None)
+            For i = 0 To made.Length - 1 : File.Move(made(i), Path.Combine(Root, $"split-{track}-{i}.pcm"), True) : Next
+        Next
+    End Sub
+
     <Fact> Public Sub VocalsBig()
         If Root Is Nothing OrElse Not Environment.GetEnvironmentVariable("BANDAPART_MODELS").Contains("big") Then Return
         Using sep As New Separator(ModelSpec.VocalsBig, Path.Combine(Root, "melband_roformer_vocals.onnx"), -1)
@@ -599,9 +616,10 @@ Public Class EditorTests
     End Sub
 
     <Fact> Public Sub Paste_SeveralTracksAndReplace()
-        Assert.Equal({3, 4}, SongEditor.PasteTargets(New List(Of Integer) From {0, 1}, 3, 6))
-        Assert.Equal({0, 1}, SongEditor.PasteTargets(New List(Of Integer) From {0, 1}, 5, 6))
-        Assert.Equal({0, 1}, SongEditor.PasteTargets(New List(Of Integer) From {0, 1}, -1, 6))
+        Dim six = {0, 1, 2, 3, 4, 5}.ToList()
+        Assert.Equal({3, 4}, SongEditor.PasteTargets(New List(Of Integer) From {0, 1}, 3, six))
+        Assert.Equal({0, 1}, SongEditor.PasteTargets(New List(Of Integer) From {0, 1}, 5, six))
+        Assert.Equal({0, 1}, SongEditor.PasteTargets(New List(Of Integer) From {0, 1}, -1, six))
         Dim s = MakeSong(8), e As New SongEditor(s)
         e.Copy(Sel(6, 7, 0, 1), None)
         Assert.Equal({3, 4}, e.Paste(2L * R, 5L * R, 3, "p", None))      ' one second instead of three
@@ -627,11 +645,161 @@ Public Class EditorTests
         Assert.Equal(7, s.Seconds, 2)
     End Sub
 
+    <Fact> Public Sub Split_AddsTracks_UndoAndOldSongs()
+        Dim s = MakeSong(6), e As New SongEditor(s)
+        s.Mix.Volume(1) = 0.5F
+        Dim kinds = Job.SplitKinds(1)
+        Dim made = kinds.Select(Function(k) Path.Combine(s.Folder, $"split{k}.tmp")).ToArray()
+        For i = 0 To 3
+            Dim x = Enumerable.Repeat(CSng(0.1 * (i + 1)), 6 * R).ToArray()
+            Using w As New PcmWriter(made(i)) : w.Write(x, x, 0, x.Length) : End Using
+        Next
+        e.ApplySplit(kinds, made, "split")
+        Assert.Equal({0, 1, 8, 9, 10, 2, 3, 4, 5}, s.Rows())
+        Assert.Equal(0.5F, s.Mix.Volume(9))
+        Assert.Equal(0.3F, At(s, 9, 2), 3)
+        Assert.Equal(Lang.T("Μπότα", "Kick"), s.TrackName(1))
+        Using m As New MixEngine(s.StemFiles())
+            Dim b(199) As Single
+            Assert.Equal(100, m.Read(b, 100))
+        End Using
+        ' cutting everything also cuts the new tracks and moves the time
+        e.Delete(Sel(1, 2, s.Rows().ToArray()), "d", None)
+        Assert.Equal(5, s.Seconds, 2)
+        Assert.Equal(5, s.Analysis.Beats.Count)
+        ' toms copied from here have no place in a song without them
+        Assert.Equal({-1, 6}, SongEditor.PasteTargets(New List(Of Integer) From {9, 6}, -1, {0, 1, 2, 3, 4, 5}.ToList()))
+        Dim again = SongLibrary.LoadAll().Single()
+        Assert.Equal(s.Files, again.Files)
+        e.Undo() : e.Undo()
+        Assert.Equal(6, s.Rows().Count)
+        Assert.False(e.IsChanged)
+        ' a song file from before there were extra tracks
+        Dim j = System.Text.Json.Nodes.JsonNode.Parse("{}")
+        j("Title") = "old" : j("Seconds") = 6
+        j("Files") = New System.Text.Json.Nodes.JsonArray("vocals.pcm", "drums.pcm", "bass.pcm", "guitar.pcm", "piano.pcm", "other.pcm")
+        j("Mix") = System.Text.Json.Nodes.JsonNode.Parse("{""Volume"":[0.5,1,1,1,1,1,1],""Mute"":[true,false,false,false,false,false,false]}")
+        File.WriteAllText(Path.Combine(s.Folder, "song.json"), j.ToJsonString())
+        Dim o = SongLibrary.LoadAll().Single()
+        Assert.Equal(6, o.Rows().Count)
+        Assert.Equal(Stems.Tracks, o.Files.Count)
+        Assert.True(o.Mix.Mute(0))
+        Assert.Equal(0.5F, o.Mix.Volume(0))
+        Assert.Equal(1.0F, o.Mix.Volume(10))
+    End Sub
+
+    <Fact> Public Sub CountIn_FourClicksThenTheSong()
+        Dim s = MakeSong(4)
+        Using m As New MixEngine(s.StemFiles())
+            m.Position = R
+            m.CountIn(0.5)
+            Assert.Equal(4, m.Counting)
+            Dim b(R * 2 * 2 - 1) As Single
+            Assert.Equal(R * 2, m.Read(b, R * 2))
+            Assert.Equal(0, m.Counting)
+            For click = 0 To 3
+                Assert.True(b.Skip(click * R).Take(2000).Max() > 0.3)
+                Assert.True(b.Skip(click * R + 20000).Take(2000).Max() < 0.001)
+            Next
+            Assert.Equal(CLng(R), m.Position)
+            m.Read(b, 100)
+            Assert.True(b(50) > 0.1)
+            m.CountIn(0.5)
+            m.Position = 0            ' moving or stopping ends the count
+            Assert.Equal(0, m.Counting)
+        End Using
+    End Sub
+
+    <Fact> Public Sub Shapes_HaveTheRightNotes()
+        For root = 0 To 11
+            For Each kind In {"", "m", "7", "maj7", "m7", "sus2", "sus4", "6", "add9", "dim", "m7b5", "aug", "5"}
+                Dim name = Analyzer.Compose(root, kind, root), frets = Shapes.Guitar(name)
+                Assert.True(frets IsNot Nothing, name)
+                Dim r0 = root
+                Dim want = Analyzer.TonesOf(kind).Select(Function(t) (r0 + t) Mod 12).ToHashSet()
+                Dim got = frets.Select(Function(f, i) If(f < 0, -1, (Shapes.Strings(i) + f) Mod 12)).Where(Function(x) x >= 0).ToList()
+                Assert.True(got.All(Function(x) want.Contains(x)), $"{name} {String.Join(" ", frets)} has a wrong note")
+                ' the fifth may be missing, everything else must be there
+                Assert.True(want.Where(Function(x) x <> (r0 + 7) Mod 12 OrElse kind = "5").All(Function(x) got.Contains(x)), $"{name} {String.Join(" ", frets)} misses a note")
+                Dim held = frets.Where(Function(f) f > 0).ToList()
+                Assert.True(held.Max() <= 14 AndAlso held.Max() - held.Min() <= 4, name & " cannot be reached")
+                Assert.Equal(want, Shapes.Piano(name).Select(Function(x) x Mod 12).ToHashSet())
+            Next
+        Next
+        Assert.Equal({4, 12, 16, 19}, Shapes.Piano("C/E"))
+        Dim hard = {"Bb", "Gm", "Eb", "F"}.Select(Function(c, i) New ChordSpan With {.Start = i, .Finish = i + 1, .Name = c})
+        Assert.Equal(3, Shapes.BestCapo(hard, "Bb"))          ' G Em C D
+        Dim simple = {"G", "Em", "C", "D"}.Select(Function(c, i) New ChordSpan With {.Start = i, .Finish = i + 1, .Name = c})
+        Assert.Equal(0, Shapes.BestCapo(simple, "G"))
+    End Sub
+
+    <Fact> Public Sub Voice_PitchRangeAndShift()
+        ' a scale from A2 (45) to E4 (64), sung with overtones
+        Dim x As New List(Of Single)
+        For midi = 45 To 64
+            Dim hz = 440 * Math.Pow(2, (midi - 69) / 12)
+            For i = 0 To R \ 3 - 1
+                Dim t = i / CDbl(R)
+                x.Add(CSng(0.2 * Math.Sin(2 * Math.PI * hz * t) + 0.15 * Math.Sin(4 * Math.PI * hz * t) + 0.1 * Math.Sin(6 * Math.PI * hz * t)))
+            Next
+        Next
+        Dim range = Voice.RangeOf(Voice.FollowPitch(x.ToArray(), None))
+        Assert.InRange(range.Low, 44.8, 47)
+        Assert.InRange(range.High, 62, 64.2)
+        Assert.Equal("A2", VoiceRange.NoteName(45))
+        Assert.Null(Voice.RangeOf(Voice.FollowPitch(New Single(R * 3) {}, None)))
+        Dim song As New VoiceRange With {.Low = 57, .High = 74}
+        Assert.Equal(0, Voice.BestShift(song, New VoiceRange With {.Low = 50, .High = 76}))
+        Assert.Equal(-4, Voice.BestShift(song, New VoiceRange With {.Low = 50, .High = 70}))
+        ' a man an octave lower: 45..62 fits as it is
+        Assert.Equal(0, Voice.BestShift(song, New VoiceRange With {.Low = 43, .High = 64}))
+    End Sub
+
+    <Fact> Public Sub Mashup_BeatsMeetAndKeyFits()
+        Assert.Equal(2, Mashup.KeyShift("C", "D"))
+        Assert.Equal(0, Mashup.KeyShift("Am", "C"))
+        Assert.Equal(-3, Mashup.KeyShift("C", "F#m"))
+        Dim v = MakeSong(20), folder = Paths.BaseDir
+        ' the voice: a short tone on every beat, 120 BPM and a little uneven
+        Dim beats = Enumerable.Range(0, 38).Select(Function(i) 0.4 + i * 0.5 + 0.015 * Math.Sin(i)).ToList()
+        Dim x(20 * R - 1) As Single
+        For Each b In beats
+            For i = 0 To 2999 : x(CInt(b * R) + i) = CSng(0.5 * Math.Sin(i * 0.06) * Math.Exp(-i / 800)) : Next
+        Next
+        Using w As New PcmWriter(v.TrackFile(0)) : w.Write(x, x, 0, x.Length) : End Using
+        v.Title = "a" : v.Analysis.Beats = beats : v.Analysis.Bpm = 120 : v.Analysis.Key = "C"
+        v.Lyrics = New List(Of LyricLine) From {LyricLine.FromText(beats(8), beats(10), "one two")}
+        Dim m As New Song With {.Title = "b", .Seconds = 20, .Folder = Path.Combine(Paths.Library, "music")}
+        Directory.CreateDirectory(m.Folder)
+        For k = 0 To 5 : File.Copy(v.TrackFile(Math.Max(1, k)), m.TrackFile(k)) : Next
+        Dim other = Enumerable.Range(0, 32).Select(Function(i) 0.9 + i * 0.58).ToList()
+        m.Analysis.Beats = other : m.Analysis.Bpm = 60 / 0.58 : m.Analysis.Key = "D"
+        Dim plan = Mashup.Plan(v.Analysis, m.Analysis, 0)
+        Assert.Equal(2, plan.Semitones)
+        Assert.InRange(plan.Speed, 0.84, 0.88)
+        Dim res = Mashup.Create(v, m, plan, Nothing, None)
+        Assert.Single(SongLibrary.LoadAll().Where(Function(q) q.Title = "a × b"))
+        Assert.Equal(CLng(20 * R) * 4, New FileInfo(res.TrackFile(0)).Length)
+        Dim l() As Single = Nothing, rr() As Single = Nothing
+        SongEditor.ReadPart(res.TrackFile(0), 0, 20 * R, l, rr)
+        Dim off As New List(Of Double)
+        For i = 4 To 28
+            Dim a = CInt((other(i) - 0.25) * R), top = 0
+            For j = 0 To R \ 2 - 1
+                If Math.Abs(l(a + j)) > Math.Abs(l(a + top)) Then top = j
+            Next
+            off.Add(Math.Abs(top / R - 0.25))
+        Next
+        Assert.True(off.OrderBy(Function(q) q).ElementAt(22) < 0.04, "beats are off by " & String.Join(" ", off.Select(Function(q) q.ToString("0.000"))))
+        Assert.Equal(other(8), res.Lyrics(0).Start, 2)
+        Assert.Throws(Of InvalidOperationException)(Sub() Mashup.Plan(New SongAnalysis, m.Analysis, 0))
+    End Sub
+
     <Fact> Public Sub Recording_GoesToItsOwnTrack()
         Dim s = MakeSong(4), e As New SongEditor(s)
         Dim x = Enumerable.Repeat(0.5F, R).ToArray()
         e.AddRecording(x, x, 2L * R, "rec", None)
-        Assert.Equal(7, s.Files.Count)
+        Assert.Equal(7, s.Rows().Count)
         Assert.Equal(0F, At(s, 6, 1.5), 3)
         Assert.Equal(0.5F, At(s, 6, 2.5), 3)
         e.AddRecording(x, x, -R \ 2, "rec", None)     ' started before the song did
@@ -644,10 +812,10 @@ Public Class EditorTests
         e.Shift(6, -500, "s", None)
         Assert.Equal(0.5F, At(s, 6, 2.2), 3)
         Using m As New MixEngine(s.StemFiles())
-            Assert.Equal(7, m.Tracks)
+            Assert.Equal(Stems.Tracks, m.Tracks)
         End Using
         For i = 1 To 4 : e.Undo() : Next
-        Assert.Equal(6, s.Files.Count)
+        Assert.Equal(6, s.Rows().Count)
         Assert.Throws(Of InvalidOperationException)(Sub() e.AddRecording({0F}, {0F}, 0, "rec", None))
     End Sub
 
@@ -722,5 +890,45 @@ Public Class EditorTests
         Assert.All(a, Sub(v) Assert.InRange(v, -1.9F, 1.9F))
         Assert.True(Rms(a, R + 2000, R + 12000) > 0.005)
         Assert.InRange(Rms(a, a.Length - 400), 0, 0.001)
+    End Sub
+
+    <Fact> Public Sub ChordSheet_ChordsStandAboveTheirWords()
+        Dim song As New Song With {.Title = "T"}
+        song.Seconds = 40
+        song.Lyrics.Add(LyricLine.FromText(10, 14, "one two three four"))
+        song.Lyrics.Add(LyricLine.FromText(15, 19, "five six seven eight"))
+        song.Analysis.Parts = New List(Of SongPart) From {New SongPart With {.Start = 0, .Finish = 10, .Kind = "intro"}, New SongPart With {.Start = 10, .Finish = 40, .Kind = "verse"}}
+        Dim w = song.Lyrics(0).Words
+        Dim chords As New List(Of ChordSpan) From {
+            New ChordSpan With {.Start = 0, .Finish = 5, .Name = "Am"}, New ChordSpan With {.Start = 5, .Finish = w(2).Start, .Name = "F"},
+            New ChordSpan With {.Start = w(2).Start, .Finish = 15, .Name = "C"}, New ChordSpan With {.Start = 15, .Finish = 28, .Name = "G"}, New ChordSpan With {.Start = 28, .Finish = 40, .Name = "Em"}}
+        Dim rows = ChordSheet.Build(song, chords)
+        Assert.Equal(2, rows.Where(Function(r) r.Heading <> "").Count())
+        Dim first = rows.First(Function(r) r.Words.Count > 0 AndAlso r.Words(0) = "one")
+        Assert.Equal((0, "F"), first.Chords(0))
+        Assert.Equal((2, "C"), first.Chords(1))
+        ' every chord is on the sheet
+        Dim all = rows.SelectMany(Function(r) r.Chords).Select(Function(c) c.Name).ToList()
+        For Each c In chords : Assert.Contains(c.Name, all) : Next
+        Dim text = ChordSheet.ToText(rows, "T", "").Split({vbCrLf, vbLf}, StringSplitOptions.None)
+        Dim at = Array.FindIndex(text, Function(x) x.StartsWith("one two"))
+        Assert.Equal(text(at).IndexOf("three"), text(at - 1).IndexOf("C"c))
+        ' without lyrics: only the chords
+        song.Lyrics.Clear()
+        Assert.Equal(5, ChordSheet.Build(song, chords).Sum(Function(r) r.Chords.Count))
+    End Sub
+
+    <Fact> Public Sub ChordSheet_PdfOffsetsAreRight()
+        Dim f = Path.GetTempFileName()
+        ChordSheet.WritePdf(f, New List(Of Byte()) From {New Byte() {1, 2, 3}, New Byte() {4, 5}}, 10, 20)
+        Dim t = Text.Encoding.Latin1.GetString(File.ReadAllBytes(f))
+        File.Delete(f)
+        Dim xref = Integer.Parse(t.Substring(t.LastIndexOf("startxref") + 9).Trim().Split({CChar(vbCr), CChar(vbLf)})(0))
+        Assert.Equal("xref", t.Substring(xref, 4))
+        Dim entries = t.Substring(xref).Split(CChar(vbLf)).Where(Function(x) x.Contains(" 00000 n")).ToList()
+        Assert.Equal(8, entries.Count)
+        For i = 0 To entries.Count - 1
+            Assert.StartsWith((i + 1) & " 0 obj", t.Substring(Integer.Parse(entries(i).Substring(0, 10))))
+        Next
     End Sub
 End Class
