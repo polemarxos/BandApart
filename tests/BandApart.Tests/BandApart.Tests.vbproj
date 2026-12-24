@@ -19,5 +19,6 @@
   <ItemGroup>
     <Compile Include="..\..\BandApart\Core\*.vb" LinkBase="Core" />
     <Compile Include="..\..\BandApart\UI\Player.vb" LinkBase="UI" />
+    <EmbeddedResource Include="..\..\BandApart\Assets\vocals-big.onnx" LogicalName="vocals-big.onnx" />
   </ItemGroup>
 </Project>

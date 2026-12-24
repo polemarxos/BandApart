@@ -39,6 +39,7 @@ Public Class ModelSpec
     Public Property Order As StemKind()       ' output order -> stem
     Public Property NeedVramGb As Double      ' for the automatic choice
     Public Property Spectral As Boolean
+    Public Property SpectrumHop As Integer = 512
     ''' <summary>The song is brought to a standard level before the network hears it.</summary>
     Public Property Level As Boolean
 
@@ -46,6 +47,13 @@ Public Class ModelSpec
     Public Shared ReadOnly VocalsOnly As New ModelSpec With {.Id = "vocals", .Name = "Kim Vocal 2", .AssetId = "model-vocals", .Chunk = 261120, .HopLength = 245760,
         .Fade = 15360, .LeadIn = 15360, .Order = {StemKind.Vocals}}
 
+    ''' <summary>The big second opinion. Its file holds only the weights here; how they are used is in the app, see Separator.MapFor.</summary>
+    Public Shared ReadOnly VocalsBig As New ModelSpec With {.Id = "vocals-big", .Name = "Mel-RoFormer", .AssetId = "model-vocals-big", .Chunk = 352800, .HopLength = 176400,
+        .Fade = 88200, .LeadIn = 88200, .Order = {StemKind.Vocals}, .Spectral = True, .SpectrumHop = 441}
+
+    Public Shared Function Vocals(big As Boolean) As ModelSpec
+        Return If(big, VocalsBig, VocalsOnly)
+    End Function
 
     Public Shared ReadOnly All As ModelSpec() = {
         New ModelSpec With {.Id = "sw13", .Name = "BS-RoFormer SW", .AssetId = "model-sw13", .Chunk = 588800, .HopLength = 294400, .Fade = 58880, .LeadIn = 294400,

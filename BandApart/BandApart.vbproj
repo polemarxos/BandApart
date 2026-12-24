@@ -31,6 +31,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="app.ico" LogicalName="app.ico" />
+    <EmbeddedResource Include="Assets\vocals-big.onnx" LogicalName="vocals-big.onnx" />
   </ItemGroup>
 
 </Project>

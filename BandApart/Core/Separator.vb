@@ -12,7 +12,6 @@ Public NotInheritable Class Separator
     Implements IDisposable
 
     Private Const N As Integer = 2048
-    Private Const Hop As Integer = 512
     Private Const Bins As Integer = N \ 2 + 1
 
     Public ReadOnly Spec As ModelSpec
@@ -20,33 +19,34 @@ Public NotInheritable Class Separator
     Private ReadOnly _session As InferenceSession
     Private ReadOnly _fft As New Fft(N)
     Private ReadOnly _hann As Single() = Fft.Hann(N)
+    Private ReadOnly Hop As Integer
     Private ReadOnly _frames As Integer
     Private ReadOnly _winSum As Single()
 
     ''' <param name="gpuIndex">DXGI adapter number, or -1 for the CPU.</param>
     Public Sub New(spec As ModelSpec, modelPath As String, gpuIndex As Integer)
         Me.Spec = spec
+        Hop = spec.SpectrumHop
         OnGpu = gpuIndex >= 0
-        Using so As New SessionOptions
-            ' the arena keeps its largest size for good; without it the big model needs several GB less
-            so.EnableCpuMemArena = False
-            so.EnableMemoryPattern = False
-            so.ExecutionMode = ExecutionMode.ORT_SEQUENTIAL
-            so.AddFreeDimensionOverrideByName("batch_size", 1)
-            so.LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR
-            If OnGpu Then
-                Try
-                    so.AppendExecutionProvider_DML(gpuIndex)
-                    _session = New InferenceSession(modelPath, so)
-                Catch ex As Exception When TypeOf ex IsNot FileNotFoundException
-                    Throw New GpuFailedException(ex.Message, ex)
-                End Try
-            Else
-                ' leave one core free so that the computer stays responsive
-                so.IntraOpNumThreads = Math.Max(1, If(Environment.ProcessorCount > 4, Environment.ProcessorCount - 1, Environment.ProcessorCount))
-                _session = New InferenceSession(modelPath, so)
-            End If
-        End Using
+        If spec Is ModelSpec.VocalsBig Then modelPath = MapFor(modelPath)
+        If OnGpu Then
+            Try
+                If spec Is ModelSpec.VocalsBig Then
+                    ' made to run on the graphics card as a whole: first ask for exactly that
+                    Try
+                        _session = Open(modelPath, gpuIndex, True)
+                        Log.Write(spec.Name & ": every step runs on the graphics card")
+                    Catch ex As OnnxRuntimeException
+                        Log.Write(spec.Name & ": not every step runs on the graphics card: " & ex.Message)
+                    End Try
+                End If
+                If _session Is Nothing Then _session = Open(modelPath, gpuIndex, False)
+            Catch ex As Exception When TypeOf ex IsNot FileNotFoundException
+                Throw New GpuFailedException(ex.Message, ex)
+            End Try
+        Else
+            _session = Open(modelPath, -1, False)
+        End If
         If spec.Spectral Then
             _frames = spec.Chunk \ Hop + 1
             _winSum = New Single(spec.Chunk + N - 1) {}
@@ -57,6 +57,41 @@ Public NotInheritable Class Separator
             Next
         End If
     End Sub
+
+    Private Shared Function Open(modelPath As String, gpuIndex As Integer, gpuOnly As Boolean) As InferenceSession
+        Using so As New SessionOptions
+            ' the arena keeps its largest size for good; without it the big model needs several GB less
+            so.EnableCpuMemArena = False
+            so.EnableMemoryPattern = False
+            so.ExecutionMode = ExecutionMode.ORT_SEQUENTIAL
+            so.AddFreeDimensionOverrideByName("batch_size", 1)
+            so.LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR
+            If gpuIndex >= 0 Then
+                If gpuOnly Then so.AddSessionConfigEntry("session.disable_cpu_ep_fallback", "1")
+                so.AppendExecutionProvider_DML(gpuIndex)
+            Else
+                ' leave one core free so that the computer stays responsive
+                so.IntraOpNumThreads = Math.Max(1, If(Environment.ProcessorCount > 4, Environment.ProcessorCount - 1, Environment.ProcessorCount))
+            End If
+            Return New InferenceSession(modelPath, so)
+        End Using
+    End Function
+
+    ''' <summary>
+    ''' The published file of the big vocals model has thousands of steps that DirectML leaves to the processor, which made it
+    ''' very slow. The app has its own description of the same network with plain steps and fixed sizes. It is written next
+    ''' to the published file and reads the weights out of it.
+    ''' </summary>
+    Friend Shared Function MapFor(weights As String) As String
+        If Not File.Exists(weights) Then Throw New FileNotFoundException(weights)
+        Dim map = Path.Combine(Path.GetDirectoryName(weights), "vocals-big-map.onnx")
+        Using src = GetType(Separator).Assembly.GetManifestResourceStream("vocals-big.onnx"), mem As New MemoryStream
+            src.CopyTo(mem)
+            Dim data = mem.ToArray()
+            If Not File.Exists(map) OrElse Not File.ReadAllBytes(map).AsSpan().SequenceEqual(data) Then File.WriteAllBytes(map, data)
+        End Using
+        Return map
+    End Function
 
     ''' <summary>Cross-fade weights of one piece.</summary>
     Public Shared Function MakeWindow(chunk As Integer, fade As Integer) As Single()
@@ -94,7 +129,7 @@ Public NotInheritable Class Separator
                     Dim silent = IsSilent(left) AndAlso IsSilent(right)
                     Dim out As Single()() = Nothing
                     If Not silent Then
-                        out = If(Spec.Id = "vocals", RunVocals(left, right, ct), If(Spec.Spectral, RunSpectral(left, right, ct), RunWave(left, right, mean, std, ct)))
+                        out = If(Spec Is ModelSpec.VocalsOnly, RunVocals(left, right, ct), If(Spec Is ModelSpec.VocalsBig, RunBig(left, right, ct), If(Spec.Spectral, RunSpectral(left, right, ct), RunWave(left, right, mean, std, ct))))
                         If OnGpu AndAlso HasBadNumbers(out) Then Throw New GpuFailedException("The graphics card returned invalid numbers.", Nothing)
                     End If
                     Dim outCopy = out
@@ -293,6 +328,64 @@ Public NotInheritable Class Separator
         Return {a, c}
     End Function
 
+    ' ---------- Mel-RoFormer: spectrum in, complex masks for 60 overlapping bands out ----------
+
+    ''' <summary>First frequency and size of each band.</summary>
+    Friend Shared ReadOnly Bands As (First As Integer, Size As Integer)() = {
+        (0, 7), (4, 6), (7, 6), (10, 6), (13, 6), (16, 6), (19, 6), (22, 6), (25, 6), (28, 6), (31, 6), (34, 6), (37, 6), (40, 6), (43, 6), (46, 7),
+        (49, 7), (53, 7), (56, 9), (60, 9), (65, 9), (69, 10), (74, 10), (79, 11), (84, 13), (90, 13), (97, 13), (103, 15), (110, 16), (118, 17),
+        (126, 19), (135, 20), (145, 20), (155, 22), (165, 24), (177, 26), (189, 28), (203, 29), (217, 31), (232, 33), (248, 36), (265, 39),
+        (284, 41), (304, 44), (325, 47), (348, 50), (372, 54), (398, 57), (426, 61), (455, 66), (487, 71), (521, 76), (558, 80), (597, 86),
+        (638, 93), (683, 99), (731, 105), (782, 113), (836, 122), (895, 130)}
+
+    Private Function RunBig(left() As Single, right() As Single, ct As CancellationToken) As Single()()
+        Dim t = _frames, width = Bands.Sum(Function(b) b.Size) * 4
+        Dim lr(Bins * t - 1) As Single, li(Bins * t - 1) As Single, rr(Bins * t - 1) As Single, ri(Bins * t - 1) As Single
+        Stft(left, right, lr, li, rr, ri)
+        Dim x(t * width - 1) As Single
+        Parallel.For(0, t, Sub(f)
+                               Dim p = f * width
+                               For Each band In Bands
+                                   For b = band.First To band.First + band.Size - 1
+                                       Dim k = b * t + f
+                                       x(p) = lr(k) : x(p + 1) = li(k) : x(p + 2) = rr(k) : x(p + 3) = ri(k)
+                                       p += 4
+                                   Next
+                               Next
+                           End Sub)
+        Dim mask() As Single
+        Using o = Infer(New List(Of NamedOnnxValue) From {NamedOnnxValue.CreateFromTensor("x", New DenseTensor(Of Single)(x, {1, t, width}))}, ct)
+            mask = DirectCast(o.First().Value, DenseTensor(Of Single)).Buffer.ToArray()
+        End Using
+        ' where bands overlap, the average of their masks counts
+        Dim times(Bins - 1) As Integer
+        For Each band In Bands
+            For b = band.First To band.First + band.Size - 1 : times(b) += 1 : Next
+        Next
+        Parallel.For(0, t, Sub(f)
+                               Dim sum(Bins * 4 - 1) As Single
+                               Dim p = f * width
+                               For Each band In Bands
+                                   For j = band.First * 4 To (band.First + band.Size) * 4 - 1
+                                       sum(j) += mask(p)
+                                       p += 1
+                                   Next
+                               Next
+                               For b = 0 To Bins - 1
+                                   Dim k = b * t + f, g = 1.0F / times(b)
+                                   Dim mr = sum(b * 4) * g, mi = sum(b * 4 + 1) * g, a = lr(k), c = li(k)
+                                   lr(k) = a * mr - c * mi
+                                   li(k) = a * mi + c * mr
+                                   mr = sum(b * 4 + 2) * g : mi = sum(b * 4 + 3) * g : a = rr(k) : c = ri(k)
+                                   rr(k) = a * mr - c * mi
+                                   ri(k) = a * mi + c * mr
+                               Next
+                           End Sub)
+        Dim res(1)() As Single
+        Istft(lr, li, rr, ri, res(0), res(1))
+        Return res
+    End Function
+
     ' ---------- BS-RoFormer: spectrum in, spectrum (or masks) out ----------
 
     Private Function RunSpectral(left() As Single, right() As Single, ct As CancellationToken) As Single()()
@@ -386,8 +479,8 @@ Public NotInheritable Class Separator
     Friend Sub Istft(lr() As Single, li() As Single, rr() As Single, ri() As Single, ByRef left() As Single, ByRef right() As Single)
         Dim t = _frames, len = Spec.Chunk
         Dim ol(len + N - 1) As Single, orr(len + N - 1) As Single
-        ' frames that are N apart never overlap, so four passes can each run in parallel
-        Const lanes As Integer = N \ Hop
+        ' frames that are N apart never overlap, so these passes can each run in parallel
+        Dim lanes = (N + Hop - 1) \ Hop
         For lane = 0 To lanes - 1
             Dim first = lane
             Parallel.For(0, (t - lane + lanes - 1) \ lanes,

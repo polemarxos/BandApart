@@ -347,7 +347,7 @@ Public Class RealTests
         Paths.BaseDir = Path.Combine(Root, "home")
         Ffmpeg.ExePath = "ffmpeg"
         Dim clock = Stopwatch.StartNew()
-        Dim s = Await Job.SeparateAsync(Environment.GetEnvironmentVariable("BANDAPART_SONG"), ModelSpec.ById(id), False, -1, Sub(p) File.AppendAllText(Path.Combine(Root, "progress.log"), $"{clock.Elapsed.TotalSeconds:0.0} {p.Stage} {p.Fraction:0.00} {p.Detail}" & vbLf), CancellationToken.None)
+        Dim s = Await Job.SeparateAsync(Environment.GetEnvironmentVariable("BANDAPART_SONG"), ModelSpec.ById(id), Nothing, -1, Sub(p) File.AppendAllText(Path.Combine(Root, "progress.log"), $"{clock.Elapsed.TotalSeconds:0.0} {p.Stage} {p.Fraction:0.00} {p.Detail}" & vbLf), CancellationToken.None)
         File.WriteAllText(Path.Combine(Root, id & ".txt"), s.Folder)
     End Function
 
@@ -356,6 +356,13 @@ Public Class RealTests
         If Root Is Nothing OrElse Not Environment.GetEnvironmentVariable("BANDAPART_MODELS").Contains("vocals") Then Return
         Using sep As New Separator(ModelSpec.VocalsOnly, Path.Combine(Root, "kim2.onnx"), -1)
             sep.Run(Path.Combine(Root, "mix.f32"), {Path.Combine(Root, "kim.pcm")}, Nothing, CancellationToken.None)
+        End Using
+    End Sub
+
+    <Fact> Public Sub VocalsBig()
+        If Root Is Nothing OrElse Not Environment.GetEnvironmentVariable("BANDAPART_MODELS").Contains("big") Then Return
+        Using sep As New Separator(ModelSpec.VocalsBig, Path.Combine(Root, "melband_roformer_vocals.onnx"), -1)
+            sep.Run(Path.Combine(Root, "mix.f32"), {Path.Combine(Root, "big.pcm")}, Nothing, CancellationToken.None)
         End Using
     End Sub
 
@@ -515,6 +522,16 @@ Public Class EditorTests
         e.Undo()
         Assert.Equal(old, s.Files)
         Assert.Equal(Value(0, 1), At(s, 0, 1.5), 3)
+    End Sub
+
+    <Fact> Public Sub BigVocals_BandsCoverEveryFrequency()
+        Dim n(1024) As Integer
+        For Each b In Separator.Bands
+            For k = b.First To b.First + b.Size - 1 : n(k) += 1 : Next
+        Next
+        Assert.Equal(60, Separator.Bands.Length)
+        Assert.Equal(7916, Separator.Bands.Sum(Function(b) b.Size) * 4)
+        Assert.All(n, Sub(c) Assert.InRange(c, 1, 2))
     End Sub
 
     <Fact> Public Sub Paste_SeveralTracksAndReplace()

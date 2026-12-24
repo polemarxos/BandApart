@@ -105,7 +105,7 @@ End Class
 
 ''' <summary>The whole way from a file to a song in the library.</summary>
 Public Module Job
-    Public Async Function SeparateAsync(file As String, spec As ModelSpec, cleanVocals As Boolean, gpuIndex As Integer, progress As Action(Of JobProgress), ct As CancellationToken) As Task(Of Song)
+    Public Async Function SeparateAsync(file As String, spec As ModelSpec, cleaner As ModelSpec, gpuIndex As Integer, progress As Action(Of JobProgress), ct As CancellationToken) As Task(Of Song)
         Dim report = Sub(stage As String, f As Double, detail As String) progress?.Invoke(New JobProgress With {.Stage = stage, .Fraction = f, .Detail = detail})
         report(Lang.T("Ανάγνωση αρχείου", "Reading the file"), 0, "")
         Dim info = Await Ffmpeg.ProbeAsync(file, ct).ConfigureAwait(False)
@@ -122,7 +122,7 @@ Public Module Job
         Try
             Await Ffmpeg.DecodeAsync(file, raw, ct).ConfigureAwait(False)
             song.Seconds = New FileInfo(raw).Length / 8.0 / Pcm.Rate
-            Await Task.Run(Sub() Split(song, raw, spec, cleanVocals, gpuIndex, report, ct), ct).ConfigureAwait(False)
+            Await Task.Run(Sub() Split(song, raw, spec, cleaner, gpuIndex, report, ct), ct).ConfigureAwait(False)
             report(Lang.T("Ρυθμός και συγχορδίες", "Tempo and chords"), 0.93, "")
             Try
                 song.Analysis = Await Task.Run(Function() Analyzer.Analyze(song.StemFiles(), ct), ct).ConfigureAwait(False)
@@ -147,14 +147,14 @@ Public Module Job
         End Try
     End Function
 
-    Private Sub Split(song As Song, raw As String, spec As ModelSpec, cleanVocals As Boolean, gpuIndex As Integer, report As Action(Of String, Double, String), ct As CancellationToken)
+    Private Sub Split(song As Song, raw As String, spec As ModelSpec, cleaner As ModelSpec, gpuIndex As Integer, report As Action(Of String, Double, String), ct As CancellationToken)
         Engines.UseOnnx()
         Dim files = song.StemFiles()
-        RunOne(spec, raw, files, gpuIndex, Lang.T("Διαχωρισμός", "Separating"), 0.02, If(cleanVocals, 0.48, 0.92), report, ct)
-        If Not cleanVocals Then Return
+        RunOne(spec, raw, files, gpuIndex, Lang.T("Διαχωρισμός", "Separating"), 0.02, If(cleaner IsNot Nothing, 0.48, 0.92), report, ct)
+        If cleaner Is Nothing Then Return
         Dim second = Path.Combine(song.Folder, "second.tmp")
         Try
-            RunOne(ModelSpec.VocalsOnly, raw, {second}, gpuIndex, Lang.T("Έλεγχος φωνής", "Checking the vocals"), 0.48, 0.88, report, ct)
+            RunOne(cleaner, raw, {second}, gpuIndex, CheckName(gpuIndex), 0.48, 0.88, report, ct)
             report(Lang.T("Καθαρισμός φωνής", "Cleaning the vocals"), 0.89, "")
             VocalCleaner.Clean(files, second, files, ct)
             song.ModelName = spec.Name & Lang.T(" + καθαρή φωνή", " + clean vocals")
@@ -167,7 +167,7 @@ Public Module Job
     End Sub
 
     ''' <summary>The second opinion on the vocals of a song that is already in the library. Returns a file for SongEditor.CleanVocals.</summary>
-    Public Function SecondVocals(song As Song, gpuIndex As Integer, progress As Action(Of JobProgress), ct As CancellationToken) As String
+    Public Function SecondVocals(song As Song, cleaner As ModelSpec, gpuIndex As Integer, progress As Action(Of JobProgress), ct As CancellationToken) As String
         Dim report = Sub(stage As String, f As Double, detail As String) progress?.Invoke(New JobProgress With {.Stage = stage, .Fraction = f, .Detail = detail})
         CheckSpace(song.Seconds)
         Engines.UseOnnx()
@@ -175,13 +175,17 @@ Public Module Job
         Dim ok = False
         Try
             VocalCleaner.Join(song.StemFiles().Take(Stems.Count).ToArray(), raw, ct)
-            RunOne(ModelSpec.VocalsOnly, raw, {second}, gpuIndex, Lang.T("Έλεγχος φωνής", "Checking the vocals"), 0.02, 0.97, report, ct)
+            RunOne(cleaner, raw, {second}, gpuIndex, CheckName(gpuIndex), 0.02, 0.97, report, ct)
             ok = True
             Return second
         Finally
             If File.Exists(raw) Then File.Delete(raw)
             If Not ok AndAlso File.Exists(second) Then File.Delete(second)
         End Try
+    End Function
+
+    Private Function CheckName(gpuIndex As Integer) As String
+        Return Lang.T("Έλεγχος φωνής", "Checking the vocals") & If(gpuIndex >= 0, Lang.T(" στην κάρτα γραφικών", " on the graphics card"), "")
     End Function
 
     Private Sub RunOne(spec As ModelSpec, input As String, files As String(), gpuIndex As Integer, stage As String, from As Double, upTo As Double, report As Action(Of String, Double, String), ct As CancellationToken)

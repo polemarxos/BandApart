@@ -210,8 +210,9 @@ Public Class SettingsDialog
         _hint = AddLabel("", 200, 62, 336, 64, True, 9)
         Row(132, Lang.T("Καθαρή φωνή", "Clean vocals"), _clean)
         _clean.Add("off", Lang.T("Μόνο όταν το ζητήσω", "Only when I ask for it"))
-        _clean.Add("on", Lang.T("Σε κάθε νέο τραγούδι", "For every new song"))
-        _clean.Value = If(settings.CleanVocals, "on", "off")
+        _clean.Add("on", Lang.T("Σε κάθε νέο τραγούδι, μικρό μοντέλο", "Every new song, small model"))
+        _clean.Add("big", Lang.T("Σε κάθε νέο τραγούδι, μεγάλο μοντέλο", "Every new song, big model"))
+        _clean.Value = If(settings.CleanVocals, If(settings.CleanBig, "big", "on"), "off")
         AddLabel(Lang.T("Βγάζει όργανα που έμειναν στη φωνή, αλλά τη λεπταίνει λίγο. Για ένα τραγούδι: δεξί κλικ στη βιβλιοθήκη.", "Removes instruments left in the vocals, but thins them slightly. For one song: right-click it in the library."), 200, 173, 336, 48, True, 9)
         Row(224, Lang.T("Συσκευή", "Device"), _device)
         _device.Add("auto", Lang.T("Αυτόματα", "Automatic"))
@@ -277,7 +278,8 @@ Public Class SettingsDialog
         Dim rebuild = (_lang.Value = "el") <> Lang.Greek OrElse (_theme.Value = "dark") <> Theme.Dark
         _set.Model = _model.Value
         _set.Device = _device.Value
-        _set.CleanVocals = _clean.Value = "on"
+        _set.CleanVocals = _clean.Value <> "off"
+        _set.CleanBig = _clean.Value = "big"
         _set.Language = _lang.Value
         _set.Dark = _theme.Value = "dark"
         _set.Save()

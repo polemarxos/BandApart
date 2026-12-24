@@ -90,6 +90,7 @@ Public Class AppSettings
     Public Property Dark As Boolean = True
     Public Property Model As String = "auto"           ' auto, sw13, sw4, demucs
     Public Property CleanVocals As Boolean = False     ' for every new song
+    Public Property CleanBig As Boolean = False        ' and with the big model
     Public Property Device As String = "auto"          ' auto, cpu, gpu:<name>
     Public Property LyricsLanguage As String = "auto"
     Public Property Volume As Single = 0.9F
