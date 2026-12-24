@@ -6,6 +6,11 @@
 
 Everything runs on your own computer: no account, no uploads, no subscription. BandApart downloads what it needs once and then works without internet.
 
+| | |
+|---|---|
+| ![Mixer](docs/screenshots/1-mixer.png) | ![Edit](docs/screenshots/2-edit.png) |
+| ![Lyrics](docs/screenshots/3-lyrics.png) | ![Mixer, light theme](docs/screenshots/4-mixer-light.png) |
+
 ## What it does
 
 - **Separate** – drop MP3, FLAC, WAV, M4A, OGG or video files (or a whole folder) on the window.

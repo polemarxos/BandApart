@@ -79,6 +79,7 @@ Public Class MixerView
     ''' <summary>The selected part while editing, or Nothing.</summary>
     Public Property Chosen As Selection
     Private _dragLane0 As Integer
+    Private _whole As Boolean = True         ' the whole song is visible, not a zoomed part
     Public Event SelectionChanged As EventHandler
 
     ''' <summary>While editing, dragging over the waveforms selects instead of moving the play position.</summary>
@@ -99,8 +100,9 @@ Public Class MixerView
     ''' <summary>After an edit: the same song with new files. The visible part stays.</summary>
     Public Sub Reopen(engine As MixEngine)
         _engine = engine
+        If _whole Then _from = 0 : _to = Math.Max(1, _song.Seconds)
         Dim span = _to - _from
-        _to = Math.Min(_to, _song.Seconds)
+        _to = Math.Min(_to, Math.Max(1, _song.Seconds))
         _from = Math.Max(0, _to - span)
         If _to - _from < 1 Then _from = 0 : _to = Math.Max(1, _song.Seconds)
         Redraw()
@@ -121,6 +123,7 @@ Public Class MixerView
         _peaks = Nothing
         _from = 0
         _to = If(song Is Nothing, 1, Math.Max(1, song.Seconds))
+        _whole = True
         _pos = 0
         Chosen = Nothing
         Array.Clear(_level)
@@ -208,6 +211,7 @@ Public Class MixerView
         span = Math.Clamp(span, Math.Min(4, _song.Seconds), _song.Seconds)
         _from = Math.Clamp(from, 0, _song.Seconds - span)
         _to = _from + span
+        _whole = span >= _song.Seconds - 0.01
         Redraw()
     End Sub
 
