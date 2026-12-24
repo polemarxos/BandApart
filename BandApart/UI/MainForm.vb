@@ -1425,6 +1425,8 @@ Public Class MainForm
         Dim before = _editor.UndoName
         CleanVocals()
         While _job IsNot Nothing OrElse _editing : Await Task.Delay(100) : End While
+        Await Task.Delay(1000)          ' the temporary file goes last
+        Log.Write($"Clean test: undo was '{before}', is '{_editor.UndoName}'")
         Return before Is Nothing AndAlso _editor.UndoName IsNot Nothing AndAlso Not File.Exists(Path.Combine(_song.Folder, "second.tmp"))
     End Function
 
