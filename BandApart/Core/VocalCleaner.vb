@@ -22,8 +22,10 @@ Public Module VocalCleaner
     Private Const Hop As Integer = 512
     Private Const Half As Integer = N \ 2
     Private Const Part As Integer = Hop * 400          ' about 4.6 s at a time
-    ''' <summary>The two may differ by 4 dB before anything is taken out; otherwise the voice itself would get thinner.</summary>
-    Private Const Tolerance As Double = 1.6
+    ''' <summary>The two may differ by 8 dB before anything is taken out; otherwise the voice itself would get thinner.</summary>
+    Private Const Tolerance As Double = 2.5
+    ' the second network hears nothing above 17 kHz; what it says just below that counts for the rest
+    Private Const TopBin As Integer = 789, LowBin As Integer = 650
 
     ''' <param name="files">The six stems of the first network.</param>
     ''' <param name="targets">Where the new stems go; may be the same files.</param>
@@ -155,6 +157,9 @@ Public Module VocalCleaner
                 moved(0) += mine
                 keep(b) = If(mine < 0.0000000001, 1, Math.Min(1, Math.Sqrt(other / mine) * Tolerance))
             Next
+            Dim average = 0.0
+            For b = LowBin To TopBin - 1 : average += keep(b) : Next
+            For b = TopBin To Half : keep(b) = average / (TopBin - LowBin) : Next
             For b = 0 To Half
                 smooth(b) = (keep(Math.Max(0, b - 1)) + 2 * keep(b) + keep(Math.Min(Half, b + 1))) / 4
                 If smooth(b) < 0.999 Then any = True

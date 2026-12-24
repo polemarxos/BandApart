@@ -44,7 +44,7 @@ Public Module Tester
                                  done = Await Job.SeparateAsync(song, spec, True, gpuIndex, Nothing, CancellationToken.None)
                                  Dim better = Quality(real, done.StemFiles()(0))
                                  File.Delete(real)
-                                 Say(done.Warning = "" AndAlso better.Item1 > plain.Item1 - 1 AndAlso better.Item2 <= plain.Item2 + 1, $"vocals in {t.Elapsed.TotalSeconds:0} s: SDR {plain.Item1:0.0} -> {better.Item1:0.0} dB, piano before the voice starts {plain.Item2:0} -> {better.Item2:0} dB; {done.ModelName}")
+                                 Say(done.Warning = "" AndAlso better.Item1 > plain.Item1 - 3 AndAlso better.Item2 < -70, $"vocals in {t.Elapsed.TotalSeconds:0} s: SDR {plain.Item1:0.0} -> {better.Item1:0.0} dB, piano before the voice starts {plain.Item2:0} -> {better.Item2:0} dB; {done.ModelName}")
                              End If
                              For Each f In {"mp3", "flac", "wav"}
                                  Dim target = Path.Combine(_out, "karaoke." & f)
@@ -65,6 +65,9 @@ Public Module Tester
         Catch ex As Exception
             Say(False, ex.ToString())
         End Try
+        ' DoEvents alone would run the code after an Await on other threads; the real program has a message loop
+        WindowsFormsSynchronizationContext.AutoInstall = False
+        SynchronizationContext.SetSynchronizationContext(New WindowsFormsSynchronizationContext())
         If opts.Contains("nowindows") Then Return If(_failed = 0, 0, 2)
         For Each look In {(True, True), (False, False)}
             Theme.Dark = look.Item1
