@@ -149,7 +149,7 @@ Public Module Job
         Try
             RunOne(ModelSpec.VocalsOnly, raw, {second}, gpuIndex, Lang.T("Έλεγχος φωνής", "Checking the vocals"), 0.48, 0.88, report, ct)
             report(Lang.T("Καθαρισμός φωνής", "Cleaning the vocals"), 0.89, "")
-            VocalCleaner.Clean(files, second, ct)
+            VocalCleaner.Clean(files, second, files, ct)
             song.ModelName = spec.Name & Lang.T(" + καθαρή φωνή", " + clean vocals")
         Catch ex As GpuFailedException
             ' the song itself is already split
@@ -158,6 +158,24 @@ Public Module Job
         End Try
         If File.Exists(second) Then File.Delete(second)
     End Sub
+
+    ''' <summary>The second opinion on the vocals of a song that is already in the library. Returns a file for SongEditor.CleanVocals.</summary>
+    Public Function SecondVocals(song As Song, gpuIndex As Integer, progress As Action(Of JobProgress), ct As CancellationToken) As String
+        Dim report = Sub(stage As String, f As Double, detail As String) progress?.Invoke(New JobProgress With {.Stage = stage, .Fraction = f, .Detail = detail})
+        CheckSpace(song.Seconds)
+        Engines.UseOnnx()
+        Dim raw = Path.Combine(song.Folder, "joined.tmp"), second = Path.Combine(song.Folder, "second.tmp")
+        Dim ok = False
+        Try
+            VocalCleaner.Join(song.StemFiles().Take(Stems.Count).ToArray(), raw, ct)
+            RunOne(ModelSpec.VocalsOnly, raw, {second}, gpuIndex, Lang.T("Έλεγχος φωνής", "Checking the vocals"), 0.02, 0.97, report, ct)
+            ok = True
+            Return second
+        Finally
+            If File.Exists(raw) Then File.Delete(raw)
+            If Not ok AndAlso File.Exists(second) Then File.Delete(second)
+        End Try
+    End Function
 
     Private Sub RunOne(spec As ModelSpec, input As String, files As String(), gpuIndex As Integer, stage As String, from As Double, upTo As Double, report As Action(Of String, Double, String), ct As CancellationToken)
         report(Lang.T("Φόρτωση μοντέλου", "Loading the model"), from, spec.Name)

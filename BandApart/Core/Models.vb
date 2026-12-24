@@ -46,11 +46,6 @@ Public Class ModelSpec
     Public Shared ReadOnly VocalsOnly As New ModelSpec With {.Id = "vocals", .Name = "Mel-RoFormer", .AssetId = "model-vocals", .Chunk = 352800, .HopLength = 176400,
         .Fade = 88200, .LeadIn = 88200, .Order = {StemKind.Vocals}, .NeedVramGb = 11}
 
-    ''' <summary>setting: auto, on, off.</summary>
-    Public Shared Function CleanVocals(setting As String, vramGb As Double) As Boolean
-        If setting = "on" Then Return True
-        Return setting <> "off" AndAlso vramGb >= VocalsOnly.NeedVramGb
-    End Function
 
     Public Shared ReadOnly All As ModelSpec() = {
         New ModelSpec With {.Id = "sw13", .Name = "BS-RoFormer SW", .AssetId = "model-sw13", .Chunk = 588800, .HopLength = 294400, .Fade = 58880, .LeadIn = 294400,

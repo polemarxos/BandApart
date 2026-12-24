@@ -12,22 +12,23 @@ Public Module VocalCleaner
     Private Const Hop As Integer = 512
     Private Const Half As Integer = N \ 2
     Private Const Part As Integer = Hop * 400          ' about 4.6 s at a time
-    ''' <summary>The two may differ by 2 dB before anything is taken out; otherwise the voice itself would get thinner.</summary>
-    Private Const Tolerance As Double = 1.26
+    ''' <summary>The two may differ by 4 dB before anything is taken out; otherwise the voice itself would get thinner.</summary>
+    Private Const Tolerance As Double = 1.6
 
-    ''' <param name="files">The six stems of the first network; they are replaced.</param>
+    ''' <param name="files">The six stems of the first network.</param>
+    ''' <param name="targets">Where the new stems go; may be the same files.</param>
     ''' <param name="second">The vocals of the second network.</param>
-    Public Sub Clean(files As String(), second As String, ct As CancellationToken)
+    Public Sub Clean(files As String(), second As String, targets As String(), ct As CancellationToken)
         Dim readers(Stems.Count) As PcmReader
         Dim writers(Stems.Count - 1) As PcmWriter
         Dim done = False
         Try
             For k = 0 To Stems.Count - 1
                 readers(k) = New PcmReader(files(k))
-                writers(k) = New PcmWriter(files(k) & ".new")
+                writers(k) = New PcmWriter(targets(k) & ".new")
             Next
             readers(Stems.Count) = New PcmReader(second)
-            Dim total = readers(0).Frames
+            Dim total = readers.Take(Stems.Count).Max(Function(r) r.Frames)
             Dim parts = CInt((total + Part - 1) \ Part)
             Dim fft As New Fft(N), win = BandApart.Fft.Hann(N)
             Dim batch = Math.Max(1, Environment.ProcessorCount)
@@ -49,12 +50,39 @@ Public Module VocalCleaner
             For Each r In readers : r?.Dispose() : Next
             For Each w In writers : w?.Dispose() : Next
             If Not done Then
-                For Each f In files
+                For Each f In targets
                     If File.Exists(f & ".new") Then File.Delete(f & ".new")
                 Next
             End If
         End Try
-        For Each f In files : File.Move(f & ".new", f, True) : Next
+        For Each f In targets : File.Move(f & ".new", f, True) : Next
+    End Sub
+
+    ''' <summary>All stems together again, as input for the second network.</summary>
+    Public Sub Join(files As String(), target As String, ct As CancellationToken)
+        Const block As Integer = 65536
+        Dim readers = files.Select(Function(f) New PcmReader(f)).ToArray()
+        Try
+            Using dst As New FileStream(target, FileMode.Create)
+                Dim total = readers.Max(Function(r) r.Frames)
+                Dim buf(block * 2 - 1) As Short, sum(block * 2 - 1) As Single, bytes(block * 8 - 1) As Byte
+                Dim p = 0L
+                While p < total
+                    ct.ThrowIfCancellationRequested()
+                    Dim n_ = CInt(Math.Min(block, total - p))
+                    Array.Clear(sum)
+                    For Each r In readers
+                        r.Read(p, buf, n_)
+                        For i = 0 To n_ * 2 - 1 : sum(i) += buf(i) * (Pcm.Headroom / 32767.0F) : Next
+                    Next
+                    Buffer.BlockCopy(sum, 0, bytes, 0, n_ * 8)
+                    dst.Write(bytes, 0, n_ * 8)
+                    p += n_
+                End While
+            End Using
+        Finally
+            For Each r In readers : r.Dispose() : Next
+        End Try
     End Sub
 
     Private Function OnePart(readers() As PcmReader, start As Long, fft As Fft, win() As Single) As Single()()

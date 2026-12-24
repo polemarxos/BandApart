@@ -53,6 +53,7 @@ Public Module Tester
                                  Await Exporter.WriteAsync(done, m, 1, 0, f, target, "test", Nothing, CancellationToken.None)
                                  Say(New FileInfo(target).Length > 100000, "export " & f)
                              Next
+                             If opts.Contains("clean") Then Await Downloader.EnsureAsync({ModelSpec.VocalsOnly.AssetId}, Nothing, CancellationToken.None)
                              If Not opts.Contains("nolyrics") Then
                                  Await Downloader.EnsureAsync(Lyrics.Needs(False), Nothing, CancellationToken.None)
                                  done.Lyrics = Await Lyrics.TranscribeAsync(done.StemFiles()(0), "auto", False, Nothing, CancellationToken.None)
@@ -154,6 +155,12 @@ Public Module Tester
             Shot(f, tag & "-2-lyrics")
             f.TestSelect(0, 9, 1)
             Wait(300)
+            If tag = "dark-el" AndAlso Asset.Missing({ModelSpec.VocalsOnly.AssetId}).Count = 0 Then
+                Dim clean = f.TestClean()
+                Dim watch = Stopwatch.StartNew()
+                While Not clean.IsCompleted AndAlso watch.Elapsed.TotalMinutes < 15 : Wait(100) : End While
+                Say(clean.IsCompletedSuccessfully AndAlso clean.Result, $"clean vocals from the menu, {watch.Elapsed.TotalSeconds:0} s")
+            End If
             Say(f.TestPractice(), "practice on and off leaves no trace")
             Dim edit = f.TestEdit()
             Dim clock = Stopwatch.StartNew()

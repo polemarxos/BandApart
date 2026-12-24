@@ -602,9 +602,79 @@ Public Class MainForm
             item.Enabled = one >= 0
         Next
         m.Items.Add(New ToolStripSeparator)
+        m.Items.Add(CleanName(), Nothing, Sub() CleanVocals())
         Dim back = m.Items.Add(Lang.T("Επαναφορά του αρχικού διαχωρισμού", "Back to the original separation"), Nothing, Sub() RevertEdits())
         back.Enabled = _editor.IsChanged
         ShowMenu(m, _fxBtn)
+    End Sub
+
+    Private Shared Function CleanName() As String
+        Return Lang.T("Βγάλε όργανα από τη φωνή…", "Remove instruments from the vocals…")
+    End Function
+
+    ''' <summary>For a song where piano or guitar is heard in the vocals. Can be undone.</summary>
+    Private Async Sub CleanVocals()
+        Dim song = _song
+        If song Is Nothing OrElse _editing OrElse _recorder IsNot Nothing Then Return
+        If _job IsNot Nothing OrElse _lyricsJob IsNot Nothing Then
+            MsgDialog.Info(Me, Lang.T("Τρέχει ήδη μια εργασία", "Another job is running"), Lang.T("Δοκίμασε μόλις τελειώσει.", "Try again when it is done."))
+            Return
+        End If
+        Dim gpu = If(_forceCpu, Nothing, BandApart.Gpu.Choose(_set.Device))
+        If Not DownloadDialog.Ensure(Me, {"onnxruntime", "directml", ModelSpec.VocalsOnly.AssetId}, Lang.T("Ένα δεύτερο μοντέλο ακούει το τραγούδι. Ό,τι δεν ακούει κι αυτό σαν φωνή, γυρίζει στο όργανό του.", "A second model listens to the song. What it does not hear as a voice goes back to its instrument.")) Then Return
+        _job = New CancellationTokenSource
+        _card.Title = song.Title
+        _card.Detail = "" : _card.Fraction = 0 : _card.Waiting = 0
+        _card.Visible = True
+        Dim report As IProgress(Of JobProgress) = New Progress(Of JobProgress)(
+            Sub(p)
+                If _job Is Nothing OrElse _job.IsCancellationRequested Then Return
+                _card.Detail = p.Stage & If(p.Detail <> "", " · " & p.Detail, "")
+                _card.Fraction = p.Fraction
+                _card.Invalidate()
+            End Sub)
+        Dim second As String = Nothing, failure As Exception = Nothing
+        Dim files = String.Join("|", song.Files)
+        Try
+            Dim ct = _job.Token
+            second = Await Task.Run(Function() Job.SecondVocals(song, If(gpu Is Nothing, -1, gpu.Index), Sub(p) report.Report(p), ct))
+        Catch ex As OperationCanceledException
+        Catch ex As Exception
+            Log.Write("Clean vocals", ex)
+            failure = ex
+        End Try
+        _job.Dispose()
+        _job = Nothing
+        _card.Visible = False
+        If IsDisposed Then Return
+        If second IsNot Nothing AndAlso Not _closing Then
+            If String.Join("|", song.Files) <> files OrElse _editing OrElse _recorder IsNot Nothing Then
+                failure = New InvalidOperationException(Lang.T("Το τραγούδι άλλαξε στο μεταξύ. Δοκίμασε ξανά.", "The song was changed in the meantime. Try again."))
+            Else
+                Dim name = Lang.T("Καθαρισμός φωνής", "Clean vocals")
+                If song Is _song Then
+                    Await EditAsync(name, Sub(ct) _editor.CleanVocals(second, name, ct), _mixer.Chosen)
+                Else
+                    Try
+                        Await Task.Run(Sub() Call New SongEditor(song).CleanVocals(second, name, CancellationToken.None))
+                    Catch ex As Exception
+                        Log.Write("Clean vocals", ex)
+                        failure = ex
+                    End Try
+                End If
+            End If
+        End If
+        Try
+            If second IsNot Nothing Then File.Delete(second)
+        Catch ex As Exception
+            Log.Write("Temporary file", ex)
+        End Try
+        If _closing Then
+            Close()
+            Return
+        End If
+        If failure IsNot Nothing Then MsgDialog.Fail(Me, Lang.T("Η φωνή δεν καθαρίστηκε", "The vocals were not cleaned"), If(TypeOf failure Is GpuFailedException, Lang.T("Δεν έφτασε η μνήμη της κάρτας γραφικών. Κλείσε παιχνίδια και άλλα βαριά προγράμματα και δοκίμασε ξανά.", "The graphics card did not have enough memory. Close games and other heavy programs and try again.") & vbCrLf & vbCrLf, "") & failure.Message.Split({CChar(vbCr), CChar(vbLf)})(0))
+        If _queue.Count > 0 AndAlso _job Is Nothing Then RunQueue()          ' songs that were added while this ran
     End Sub
 
     Private Async Sub ShiftTrack(track As Integer, ms As Integer)
@@ -784,6 +854,7 @@ Public Class MainForm
         Dim m As New ContextMenuStrip
         m.Items.Add(Lang.T("Μετονομασία…", "Rename…"), Nothing, Sub() Rename(song))
         m.Items.Add(Lang.T("Εξαγωγή…", "Export…"), Nothing, Sub() ShowExport())
+        m.Items.Add(CleanName(), Nothing, Sub() CleanVocals())
         m.Items.Add(New ToolStripSeparator)
         m.Items.Add(Lang.T("Διαγραφή…", "Delete…"), Nothing, Sub() DeleteSong(song))
         Theme.StyleMenu(m)
@@ -883,7 +954,7 @@ Public Class MainForm
                 PickModel(spec, gpu)
                 Dim reason = Lang.T($"Για τον διαχωρισμό χρειάζεται το μοντέλο {spec.Name}. Μετά δουλεύει χωρίς ίντερνετ.", $"Separating needs the model {spec.Name}. After that it works without internet.")
                 If spec.Spectral Then reason &= " " & Lang.T("Ο δημιουργός του δεν δηλώνει άδεια χρήσης: για προσωπική χρήση.", "Its author states no licence: for personal use.")
-                Dim cleanVocals = ModelSpec.CleanVocals(_set.CleanVocals, If(gpu Is Nothing, 0, gpu.VramGb))
+                Dim cleanVocals = _set.CleanVocals
                 Dim needs As New List(Of String) From {"ffmpeg", "onnxruntime", "directml", spec.AssetId}
                 If cleanVocals Then
                     needs.Add(ModelSpec.VocalsOnly.AssetId)
@@ -1347,6 +1418,14 @@ Public Class MainForm
         If _engine.Tracks <> 7 Then Return "the recording has no track"
         _mixer.SetChosen(New Selection With {.From = 5 * 44100L, .UpTo = 11 * 44100L, .Tracks = New List(Of Integer) From {1, 2, 3}})
         Return Nothing
+    End Function
+
+    ''' <summary>Cleans the vocals through the same command as the user. True when it can be undone afterwards.</summary>
+    Friend Async Function TestClean() As Task(Of Boolean)
+        Dim before = _editor.UndoName
+        CleanVocals()
+        While _job IsNot Nothing OrElse _editing : Await Task.Delay(100) : End While
+        Return before Is Nothing AndAlso _editor.UndoName IsNot Nothing AndAlso Not File.Exists(Path.Combine(_song.Folder, "second.tmp"))
     End Function
 
     ''' <summary>Practice on and off must leave no trace.</summary>

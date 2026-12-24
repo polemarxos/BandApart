@@ -3,7 +3,7 @@
 ## 1.0.0
 
 - First version: splits a song into vocals, drums, bass, guitar, piano and other instruments, on your own computer.
-- Clean vocals: a second model, trained only for voices, checks the vocals; piano or guitar that leaked in goes back to its own track (automatic with 11 GB of graphics memory or more).
+- Remove instruments from the vocals: for songs where piano or guitar leaks into the vocals, a second model checks them and what leaked goes back to its own track. Can be undone.
 - Mixer with volume, mute, solo and left/right per instrument, loop, speed, pitch and metronome.
 - Editing: cut, copy, paste, delete and silence with undo, for one instrument or all together; fades, volume, normalize, noise removal, equalizer, compressor, reverb and echo with preview.
 - Record the microphone to its own track while the song plays.

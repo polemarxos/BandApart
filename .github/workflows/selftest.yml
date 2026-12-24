@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { id: demucs-cpu, song: song.mp3, args: 'model:demucs gpu:-1' }
+          - { id: demucs-cpu, song: song.mp3, args: 'model:demucs gpu:-1 clean' }
           - { id: clean-vocals, song: voice-piano.flac, args: 'model:sw13 gpu:-1 nolyrics nowindows voice:tests\voice-ref.flac' }
           - { id: clean-demucs, song: voice-piano.flac, args: 'model:demucs gpu:-1 nolyrics nowindows voice:tests\voice-ref.flac' }
           - { id: lite-cpu, song: song-short.mp3, args: 'model:sw4 gpu:-1 nolyrics' }

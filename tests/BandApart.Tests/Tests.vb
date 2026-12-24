@@ -111,7 +111,7 @@ Public Class CoreTests
         For i = 0 To n - 1 : x(i) = voice(i) : Next
         Using w As New PcmWriter(second) : w.Write(x, x, 0, n) : End Using
         Dim drums = File.ReadAllBytes(files(1))
-        VocalCleaner.Clean(files, second, CancellationToken.None)
+        VocalCleaner.Clean(files, second, files, CancellationToken.None)
         Dim l() As Single = Nothing, r() As Single = Nothing
         SongEditor.ReadPart(files(0), 0, n, l, r)
         Assert.True(Difference(l, voice, n) < 0.01, "piano left in the vocals: " & Difference(l, voice, n))
@@ -124,12 +124,8 @@ Public Class CoreTests
         ' when both networks agree nothing changes
         Dim same = File.ReadAllBytes(files(0))
         File.Copy(files(0), second, True)
-        VocalCleaner.Clean(files, second, CancellationToken.None)
+        VocalCleaner.Clean(files, second, files, CancellationToken.None)
         Assert.Equal(same, File.ReadAllBytes(files(0)))
-        Assert.False(ModelSpec.CleanVocals("auto", 8))
-        Assert.True(ModelSpec.CleanVocals("auto", 15.9))
-        Assert.False(ModelSpec.CleanVocals("off", 24))
-        Assert.True(ModelSpec.CleanVocals("on", 0))
     End Sub
 
     Private Shared Function Sum(files As String(), n As Integer) As Single()
@@ -454,6 +450,27 @@ Public Class EditorTests
         Assert.Contains(5.0, s.Analysis.Beats)
         Assert.Equal(5.1, s.Lyrics(3).Start, 3)
         Assert.Single(SongLibrary.LoadAll())          ' the clipboard folder is not a song
+    End Sub
+
+    <Fact> Public Sub CleanVocals_CanBeUndone()
+        Dim s = MakeSong(4), e As New SongEditor(s)
+        Dim old = s.Files.ToList()
+        Dim joined = Path.Combine(s.Folder, "joined.tmp")
+        VocalCleaner.Join(s.StemFiles(), joined, None)
+        Using f As New FloatReader(joined)
+            Assert.Equal(4L * R, f.Frames)
+            Dim l(9) As Single, q(9) As Single
+            f.Read(R \ 2, l, q, 10)
+            Assert.Equal(Enumerable.Range(0, 6).Sum(Function(k) Value(k, 0)), l(5), 3)
+        End Using
+        Dim silent = Path.Combine(s.Folder, "second.tmp")
+        Using w As New PcmWriter(silent) : w.Write(New Single(4 * R - 1) {}, New Single(4 * R - 1) {}, 0, 4 * R) : End Using
+        e.CleanVocals(silent, "clean", None)          ' the second network hears no voice at all
+        Assert.InRange(At(s, 0, 1.5), -0.0015F, 0.0015F)      ' it was 0.011
+        Assert.Equal("clean", e.UndoName)
+        e.Undo()
+        Assert.Equal(old, s.Files)
+        Assert.Equal(Value(0, 1), At(s, 0, 1.5), 3)
     End Sub
 
     <Fact> Public Sub Recording_GoesToItsOwnTrack()

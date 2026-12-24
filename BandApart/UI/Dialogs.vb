@@ -209,11 +209,10 @@ Public Class SettingsDialog
         _model.Value = settings.Model
         _hint = AddLabel("", 200, 62, 336, 64, True, 9)
         Row(132, Lang.T("Καθαρή φωνή", "Clean vocals"), _clean)
-        _clean.Add("auto", Lang.T("Αυτόματα", "Automatic"))
-        _clean.Add("on", Lang.T("Ναι – διπλός χρόνος", "On – takes twice as long"))
-        _clean.Add("off", Lang.T("Όχι", "Off"))
-        _clean.Value = settings.CleanVocals
-        AddLabel(Lang.T("Ένα δεύτερο μοντέλο ελέγχει τη φωνή και βγάζει όργανα που έμειναν μέσα της. Αυτόματα: με κάρτα από 11 GB.", "A second model checks the vocals and removes instruments left in them. Automatic: with an 11 GB card or larger."), 200, 173, 336, 48, True, 9)
+        _clean.Add("off", Lang.T("Μόνο όταν το ζητήσω", "Only when I ask for it"))
+        _clean.Add("on", Lang.T("Σε κάθε νέο τραγούδι", "For every new song"))
+        _clean.Value = If(settings.CleanVocals, "on", "off")
+        AddLabel(Lang.T("Βγάζει όργανα που έμειναν στη φωνή, αλλά τη λεπταίνει λίγο. Για ένα τραγούδι: δεξί κλικ στη βιβλιοθήκη. Θέλει κάρτα 11 GB, αλλιώς αργεί πολύ.", "Removes instruments left in the vocals, but thins them slightly. For one song: right-click it in the library. Needs an 11 GB card, otherwise it is slow."), 200, 173, 336, 48, True, 9)
         Row(224, Lang.T("Συσκευή", "Device"), _device)
         _device.Add("auto", Lang.T("Αυτόματα", "Automatic"))
         For Each g In Gpu.List()
@@ -278,7 +277,7 @@ Public Class SettingsDialog
         Dim rebuild = (_lang.Value = "el") <> Lang.Greek OrElse (_theme.Value = "dark") <> Theme.Dark
         _set.Model = _model.Value
         _set.Device = _device.Value
-        _set.CleanVocals = _clean.Value
+        _set.CleanVocals = _clean.Value = "on"
         _set.Language = _lang.Value
         _set.Dark = _theme.Value = "dark"
         _set.Save()
