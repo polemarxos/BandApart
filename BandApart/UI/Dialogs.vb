@@ -310,7 +310,7 @@ Public Class ExportDialog
     Private ReadOnly _rows As List(Of Integer)
     Private ReadOnly _stems() As Btn
     Private ReadOnly _size As New Choice, _voice As New Choice
-    Private ReadOnly _formatLabel As Label, _voiceLabel As Label
+    Private ReadOnly _formatLabel As Label, _voiceLabel As Label, _sizeLabel As Label
     Private ReadOnly _format As New Choice
     Private ReadOnly _tempo As New Btn("", "check")
     Private ReadOnly _folder As Label, _status As Label, _what As Label
@@ -358,6 +358,7 @@ Public Class ExportDialog
         _size.Add("720", Lang.T("1280 × 720 (γρήγορο)", "1280 × 720 (fast)")) : _size.Add("1080", "1920 × 1080")
         _size.Value = "720"
         _size.Bounds = New Rectangle(Dip(120), Dip(162), Dip(240), Dip(36))
+        _sizeLabel = AddLabel(Lang.T("Εικόνα", "Picture"), 24, 169, 90, 24, False, 9.5F, True)
         _voiceLabel = AddLabel(Lang.T("Φωνή", "Vocals"), 24, 215, 90, 24, False, 9.5F, True)
         _voice.Add("none", Lang.T("Χωρίς φωνή", "None")) : _voice.Add("quiet", Lang.T("Σιγανή, για οδηγός", "Quiet, as a guide")) : _voice.Add("full", Lang.T("Κανονική", "Normal"))
         _voice.Value = "none"
@@ -409,7 +410,8 @@ Public Class ExportDialog
                         Lang.T("Βίντεο MP4 με τους στίχους να χρωματίζονται την ώρα που τραγουδιούνται. Παίζει και σε τηλεόραση.", "An MP4 video whose lyrics are coloured while they are sung. It also plays on a TV.")),
                         If(k = 1, If(_song.Has(Stems.Backing), Lang.T("Όλα τα όργανα και οι δεύτερες φωνές, χωρίς την κύρια φωνή, σε ένα αρχείο.", "All instruments and the backing vocals, without the lead vocals, in one file."), Lang.T("Όλα τα όργανα χωρίς τη φωνή, σε ένα αρχείο.", "All instruments without the vocals, in one file.")),
                         Lang.T("Ό,τι ακούς τώρα στον μίκτη: εντάσεις, σίγαση, solo και αριστερά/δεξιά.", "What you hear in the mixer now: volumes, mute, solo and left/right.")))
-        _formatLabel.Text = If(k = 3, Lang.T("Εικόνα", "Picture"), Lang.T("Μορφή", "Format")) : _format.Visible = k < 3
+        _sizeLabel.Visible = k = 3
+        _formatLabel.Visible = k < 3 : _format.Visible = k < 3
         _size.Visible = k = 3 : _voice.Visible = k = 3 : _voiceLabel.Visible = k = 3
         _go.Enabled = If(k = 0, _stems.Any(Function(b) b.Checked), k <> 3 OrElse _song.Lyrics.Count > 0)
     End Sub

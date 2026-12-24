@@ -856,8 +856,8 @@ Public Class MainForm
             MsgDialog.Info(Me, Lang.T("Τρέχει ήδη μια εργασία", "Another job is running"), Lang.T("Δοκίμασε μόλις τελειώσει.", "Try again when it is done."))
             Return
         End If
-        If song.Has(Stems.Backing) Then
-            MsgDialog.Info(Me, Lang.T("Η φωνή είναι ήδη χωρισμένη", "The vocals are already split"), Lang.T("Ο καθαρισμός γίνεται πριν χωριστούν κύρια και δεύτερες φωνές. Αναίρεσε πρώτα τον διαχωρισμό τους.", "Cleaning comes before splitting lead and backing vocals. Undo that split first."))
+        If song.Has(Stems.Backing) OrElse song.Has(Stems.Snare) Then
+            MsgDialog.Info(Me, Lang.T("Πρώτα ο καθαρισμός, μετά οι διαχωρισμοί", "Cleaning first, splitting after"), Lang.T("Ο καθαρισμός της φωνής θέλει ολόκληρη τη φωνή και ολόκληρα τα ντραμς. Κάνε αναίρεση (Ctrl+Z) στους διαχωρισμούς, καθάρισε και χώρισε ξανά.", "Cleaning the vocals needs the whole vocals and the whole drums. Undo the splits (Ctrl+Z), clean, and split again."))
             Return
         End If
         Dim gpu = If(_forceCpu, Nothing, BandApart.Gpu.Choose(_set.Device))
@@ -2101,11 +2101,11 @@ Public Class MainForm
     ''' <summary>Both extra splits from the menu, and back.</summary>
     Friend Async Function TestSplits() As Task(Of String)
         ShowTab(0)
-        Dim files = String.Join("|", _song.Files)
+        Dim files = String.Join("|", _song.Files), rows = _song.Rows().Count + 4
         Await SplitTrackAsync(StemKind.Vocals)
         If Not _song.Has(Stems.Backing) Then Return "no backing vocals"
         Await SplitTrackAsync(StemKind.Drums)
-        If _song.Rows().Count <> 10 OrElse _mixer.Rows().Count <> 10 Then Return "expected 10 tracks, got " & _song.Rows().Count
+        If _song.Rows().Count <> rows OrElse _mixer.Rows().Count <> rows Then Return "expected " & rows & " tracks, got " & _song.Rows().Count
         ' together they are what they were
         Dim l() As Single = Nothing, r() As Single = Nothing, sum(44099) As Single, n = CInt(_song.Seconds / 2) * 44100L
         For Each k In Job.SplitKinds(StemKind.Drums)

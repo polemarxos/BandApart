@@ -19,7 +19,7 @@ Public Class KeyDialog
     Private ReadOnly _sing As Btn, _songText As Label, _mineText As Label, _advice As Label, _level As Label, _apply As Btn
     Private ReadOnly _timer As New System.Windows.Forms.Timer With {.Interval = 60}
     Private _recorder As Recorder
-    Private _range As VoiceRange
+    Private _range As VoiceRange, _measured As Boolean
     Public Property Shift As Integer
 
     Public Sub New(song As Song, settings As AppSettings)
@@ -59,6 +59,7 @@ Public Class KeyDialog
         Dim file = _song.TrackFile(StemKind.Vocals)
         Try
             _range = Await Task.Run(Function() Voice.RangeOfFile(file, CancellationToken.None))
+            _measured = True
             If IsDisposed Then Return
             _songText.Text = If(_range Is Nothing, Lang.T("Δεν βρέθηκε καθαρή φωνή", "No clear voice was found"), _range.ToString())
         Catch ex As Exception
@@ -79,7 +80,7 @@ Public Class KeyDialog
         _mineText.Text = If(m Is Nothing, Lang.T("Δεν έχει μετρηθεί ακόμη.", "Not measured yet."), Lang.T("Από ", "From ") & VoiceRange.NoteName(m.Low) & Lang.T(" ως ", " to ") & VoiceRange.NoteName(m.High))
         _apply.Enabled = False
         If m Is Nothing OrElse _range Is Nothing Then
-            _advice.Text = ""
+            _advice.Text = If(m Is Nothing OrElse Not _measured, "", Lang.T("Αν τραγουδούν πολλοί μαζί, χώρισε πρώτα τις δεύτερες φωνές (Εργαλεία).", "If several people sing together, split the backing vocals first (Tools)."))
             Return
         End If
         Shift = Voice.BestShift(_range, m)

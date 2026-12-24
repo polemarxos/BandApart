@@ -19,8 +19,13 @@ Everything runs on your own computer: no account, no uploads, no subscription. B
 - **Edit** – select a part of one instrument or of all, then cut, copy, paste, delete or silence it, with undo. Effects with preview: fades, volume, normalize, noise removal, equalizer, compressor, reverb, echo. The separated originals are always kept.
 - **Record** – sing or play along; the microphone goes to its own track, lined up with the song.
 - **See the music** – tempo, key and chords along the song. **Simple** shows major and minor; **Full** also 7, maj7, m7, sus, 6, add9, dim, aug, power chords and other bass notes (C/E). Click a chord to change it. Chords follow when you change the pitch.
+- **Play along** – the **Play** tab shows the chord of now and the next ones with pictures for guitar or piano, suggests where to put the capo, counts 1-2-3-4 before the song starts, and marks intro, verse and chorus: click one to go there, double-click to repeat it. The parts are a guess; right-click one to change it.
+- **Chord sheet** – the lyrics with the chords above them, to print or to save as PDF or text.
+- **Find my key** – sing for ten seconds (or choose your kind of voice) and get the pitch in which you can sing the song.
+- **Split further** – lead and backing vocals, or the drums into kick, snare, toms and cymbals (**Tools** menu). Undo brings the whole track back.
+- **Mashup** – the voice of one song over the music of another, with speed and key matched.
 - **Karaoke** – one click removes the vocals. Lyrics are written from the vocals with their times; you can correct them and save them as LRC.
-- **Export** – separate instruments, karaoke or your own mix, as MP3, FLAC or WAV.
+- **Export** – separate instruments, karaoke or your own mix, as MP3, FLAC or WAV, or a **karaoke video** (MP4) with the words coloured as they are sung.
 
 | Key | |
 |---|---|
@@ -30,7 +35,7 @@ Everything runs on your own computer: no account, no uploads, no subscription. B
 | K | karaoke |
 | Ctrl+Z / Y / X / C / V / A, Delete | undo, redo, cut, copy, paste, select all, delete (Edit tab) |
 | R | record (Edit tab) |
-| 1–7 / Shift+1–7 | mute / solo an instrument |
+| 1–9 / Shift+1–9 | mute / solo an instrument |
 | Mouse wheel on the waveforms | zoom (with Shift: move) |
 
 ## Models
@@ -41,6 +46,8 @@ Everything runs on your own computer: no account, no uploads, no subscription. B
 | BS-RoFormer SW Lite | 336 MB | 4 GB | same network in shorter pieces |
 | Kim Vocal 2 | 64 MB | 1 GB | small model for "Remove instruments from the vocals" (right-click a song): what leaked goes back to its own track, with a before/after comparison |
 | Mel-RoFormer | 909 MB | about 6 GB | big model for the same job |
+| UVR MDX-Net Karaoke 2 | 53 MB | 1 GB | splits lead and backing vocals, only when you ask |
+| MDX23C DrumSep | 438 MB | about 4 GB | splits the drums, only when you ask |
 | Demucs 6s | 272 MB | 2 GB, or no graphics card | fast; piano is its weak point |
 
 BandApart picks one by your graphics card; you can choose another in the settings. It uses DirectML, so NVIDIA, AMD and Intel cards work.
@@ -60,6 +67,8 @@ BandApart is MIT. It downloads these from their own pages and checks each file's
 - [Demucs](https://github.com/facebookresearch/demucs) (MIT)
 - [Whisper](https://github.com/openai/whisper) (MIT) through [Whisper.net](https://github.com/sandrohanea/whisper.net) (MIT)
 - [Mel-Band RoFormer vocals](https://huggingface.co/KimberleyJSN/melbandroformer) by Kimberley Jensen (open licence: MIT in most descriptions, GPL-3.0 in some)
+- UVR MDX-Net Karaoke 2 from [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui) (MIT, with credit to UVR and its developers)
+- MDX23C DrumSep by aufr33 and jarredou: **no licence is stated for the trained weights**, so use them privately
 - BS-RoFormer SW, and Kim Vocal 2 from [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui): **the trained weights were published without a stated licence**. They are not part of BandApart. Use them privately; Demucs, which you can choose in the settings, is MIT.
 
 It also contains [NAudio](https://github.com/naudio/NAudio) (MIT).

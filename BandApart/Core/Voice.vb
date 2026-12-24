@@ -76,16 +76,25 @@ Public Module Voice
 
     ''' <summary>The range that is really used: single wrong notes at the ends do not count. Nothing when there is too little singing.</summary>
     Public Function RangeOf(track_() As Double) As VoiceRange
-        ' a note counts when it is held for 80 ms
-        Dim held As New List(Of Double)
-        For i = 2 To track_.Length - 3
-            Dim near = {track_(i - 2), track_(i - 1), track_(i), track_(i + 1), track_(i + 2)}
-            If near.Any(Function(v) Double.IsNaN(v)) OrElse near.Max() - near.Min() > 1.5 Then Continue For
-            held.Add(track_(i))
-        Next
+        ' a note counts when it is held for 80 ms; where hardly any are (two voices, half-spoken singing), 40 ms will do
+        Dim held = Steady(track_, 2, 1.5)
+        If held.Count < 40 Then held = Steady(track_, 1, 2)
         If held.Count < 40 Then Return Nothing
         held.Sort()
         Return New VoiceRange With {.Low = held(CInt((held.Count - 1) * 0.05)), .High = held(CInt((held.Count - 1) * 0.95))}
+    End Function
+
+    Private Function Steady(track_() As Double, around As Integer, most As Double) As List(Of Double)
+        Dim res As New List(Of Double)
+        For i = around To track_.Length - 1 - around
+            Dim low = Double.MaxValue, high = Double.MinValue, whole = True
+            For j = i - around To i + around
+                If Double.IsNaN(track_(j)) Then whole = False : Exit For
+                low = Math.Min(low, track_(j)) : high = Math.Max(high, track_(j))
+            Next
+            If whole AndAlso high - low <= most Then res.Add(track_(i))
+        Next
+        Return res
     End Function
 
     ''' <summary>The range of a track of a song.</summary>

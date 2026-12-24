@@ -176,7 +176,7 @@ Public Module Job
 
     Private Sub Split(song As Song, raw As String, spec As ModelSpec, cleaner As ModelSpec, gpuIndex As Integer, report As Action(Of String, Double, String), ct As CancellationToken)
         Engines.UseOnnx()
-        Dim files = song.StemFiles()
+        Dim files = song.StemFiles().Take(Stems.Count).ToArray()
         RunOne(spec, raw, files, gpuIndex, Lang.T("Διαχωρισμός", "Separating"), 0.02, If(cleaner IsNot Nothing, 0.48, 0.92), report, ct)
         If cleaner Is Nothing Then Return
         Dim second = Path.Combine(song.Folder, "second.tmp")
