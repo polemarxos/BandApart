@@ -1615,10 +1615,14 @@ Public Class MainForm
         Next
         ' a different selection is replaced
         Dim before = New FileInfo(_song.TrackFile(piano)).Length
-        Dim spot = CLng(Math.Min(20, length - 4)) * 44100L
+        Dim spot = Math.Min(20 * 44100L, before \ 4 - 2 * 44100L)      ' inside the track, which can be shorter than the song
         _mixer.SetChosen(New Selection With {.From = spot, .UpTo = spot + 44100, .Tracks = New List(Of Integer) From {piano}})
         Await TestKey(Keys.Control Or Keys.V)
         If New FileInfo(_song.TrackFile(piano)).Length - before <> (sel.Length - 44100) * 4 Then Return "the selection was not replaced"
+        SongEditor.ReadPart(_song.TrackFile(piano), spot, CInt(sel.Length), l2, r2)
+        For i = 500 To l.Length - 500 Step 97
+            If Math.Abs(l(i) - l2(i)) > 0.001 Then Return "the replaced part does not have the copied sound"
+        Next
         For i = 1 To 3 : Await TestKey(Keys.Control Or Keys.Z) : Next
         If String.Join("|", _song.Files) <> files Then Return "undo did not bring everything back"
         Return Nothing

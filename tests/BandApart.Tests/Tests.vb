@@ -537,6 +537,15 @@ Public Class EditorTests
         Assert.DoesNotContain(7.0, s.Analysis.Beats)
     End Sub
 
+    <Fact> Public Sub Paste_PastTheEndLeavesSilenceBetween()
+        Dim s = MakeSong(4), e As New SongEditor(s)
+        e.Copy(Sel(1, 2, 0), None)
+        e.Paste(6L * R, 7L * R, 3, "p", None)
+        Assert.Equal(0.0, At(s, 3, 5), 3)
+        Assert.Equal(Value(0, 1), At(s, 3, 6.5), 3)
+        Assert.Equal(7, s.Seconds, 2)
+    End Sub
+
     <Fact> Public Sub Recording_GoesToItsOwnTrack()
         Dim s = MakeSong(4), e As New SongEditor(s)
         Dim x = Enumerable.Repeat(0.5F, R).ToArray()
