@@ -475,7 +475,7 @@ Public Class MainForm
     Private Sub PaintHead(sender As Object, e As PaintEventArgs)
         If _song Is Nothing Then Return
         Dim g = e.Graphics
-        Dim room = _tabMixer.Left - Dip(36)
+        Dim room = _undoBtn.Left - Dip(36)
         Theme.Text(g, _song.Title, Theme.F(16, True), New Rectangle(Dip(20), Dip(12), room, Dip(34)), Theme.Ink, LeftText)
         Dim x = Dip(20)
         If _song.Artist <> "" Then
