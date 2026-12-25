@@ -155,15 +155,12 @@ Public Module Tester
         Next
         song.Save()
         ' two more names for the list, with the sound of the test song
-        For Each other In {("Midnight Ferry", 1), ("Blue Kitchen", 2)}
-            Dim folder = Path.Combine(Paths.Library, "demo-" & other.Item2)
-            Directory.CreateDirectory(folder)
-            For Each f In Directory.GetFiles(source.Folder) : File.Copy(f, Path.Combine(folder, Path.GetFileName(f)), True) : Next
-            Dim copy = SongLibrary.LoadAll().First(Function(x) x.Folder = folder)
-            copy.Title = other.Item1 : copy.Artist = "Demo song" : copy.Added = Date.Now.AddDays(-other.Item2)
-            copy.Save()
-        Next
-        Directory.Delete(source.Folder, True)
+        Dim second As New Song With {.Title = "Midnight Ferry", .Artist = "Demo song", .Seconds = source.Seconds, .Analysis = source.Analysis, .ModelName = source.ModelName, .Added = Date.Now.AddDays(-1), .Folder = Path.Combine(Paths.Library, "demo-1")}
+        Directory.CreateDirectory(second.Folder)
+        For k = 0 To Stems.Count - 1 : File.Copy(source.TrackFile(k), second.TrackFile(k), True) : Next
+        second.Save()
+        source.Title = "Blue Kitchen" : source.Artist = "Demo song" : source.Added = Date.Now.AddDays(-2)
+        source.Save()
         ' how the made-up singer and the made-up user sang
         Dim frames = CInt(song.Seconds / Singing.Step_), singer(frames - 1) As Double, mine(frames - 1) As Double
         Array.Fill(singer, Double.NaN) : Array.Fill(mine, Double.NaN)
