@@ -182,6 +182,7 @@ Public Module Tester
             Dim settings As New AppSettings With {.WindowW = 1280, .WindowH = 800, .CountIn = True, .PlayInstrument = "guitar"}
             Using f As New MainForm(settings)
                 f.Show()
+                Say(f.TestList(), "every song of the list is written")
                 Dim at = SongLibrary.LoadAll().FindIndex(Function(x) x.Title = song.Title)
                 f.TestSelect(at, 43.4, 0)
                 Wait(2500)

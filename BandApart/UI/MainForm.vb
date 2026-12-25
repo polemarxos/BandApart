@@ -2616,6 +2616,30 @@ Public Class MainForm
         _song.Lyrics = words
     End Sub
 
+    ''' <summary>Looks at the screen: each row of the list has letters in it.</summary>
+    Friend Function TestList() As Boolean
+        TopMost = True
+        Activate()
+        _list.Refresh()
+        Threading.Thread.Sleep(300)
+        Application.DoEvents()
+        If _list.Items.Count < 3 Then Return False
+        For i = 0 To _list.Items.Count - 1
+            Dim r = _list.RectangleToScreen(_list.GetItemRectangle(i))
+            Using b As New Bitmap(r.Width, r.Height), g = Graphics.FromImage(b)
+                g.CopyFromScreen(r.Location, Point.Empty, b.Size)
+                Dim ink = 0
+                For x = Dip(18) To b.Width \ 2
+                    For y = Dip(8) To Dip(26)
+                        If Math.Abs(b.GetPixel(x, y).GetBrightness() - Theme.Ink.GetBrightness()) < 0.12 Then ink += 1
+                    Next
+                Next
+                If ink < 40 Then Return False
+            End Using
+        Next
+        Return True
+    End Function
+
     Friend Sub DemoEdit(part As Selection)
         ShowTab(1)
         SeekTo(part.From / Pcm.Rate)
