@@ -2556,6 +2556,16 @@ Public Class MainForm
         If Not _karaPage.Visible OrElse Not _song.Mix.Mute(0) OrElse Position() > 0.05 Then Return "karaoke did not open at the start without the singer"
         If had <> _karaDelete.Visible Then Return "the delete button is wrong"
         TestShot?.Invoke()
+        ' the voice of the test song only speaks, so for this test it sings a scale
+        Dim scale(CInt(_song.Seconds * 44100) - 1) As Single, phase = 0.0
+        For i = 0 To scale.Length - 1
+            Dim t = i / 44100
+            phase += 440 * Math.Pow(2, ({57, 59, 60, 62, 64, 62, 60, 59}(CInt(Math.Floor(t / 0.5)) Mod 8) - 69) / 12) / 44100
+            If t Mod 0.5 < 0.42 Then scale(i) = CSng(0.2 * Math.Sin(phase * 2 * Math.PI) + 0.1 * Math.Sin(phase * 4 * Math.PI))
+        Next
+        Await EditAsync("sing", Sub(ct) _editor.AddRecording(scale, scale, 0, "sing", ct), Nothing)
+        _song.Files(0) = _song.Files(Stems.Recording) : _song.Files(Stems.Recording) = ""
+        files = String.Join("|", _song.Files)
         ' what a microphone would give, two semitones higher because the song was, a little late
         Dim l() As Single = Nothing, r() As Single = Nothing
         SongEditor.ReadPart(_song.TrackFile(StemKind.Vocals), 0, CInt(_song.Seconds * 44100), l, r)
@@ -2565,7 +2575,7 @@ Public Class MainForm
         If Not _song.Has(Stems.Recording) Then Return "no recording track"
         If _song.Mix.Mute(Stems.Recording) Then Return "the recording is muted"
         TestShot?.Invoke()
-        Dim result = _karaResult.Visible, said = _karaState.Text
+        Dim result = _karaResult.Visible AndAlso _karaResult.Score >= 90, said = _karaState.Text & " " & _karaResult.Score
         _undoBtn.PerformClick()
         While _editing : Await Task.Delay(30) : End While
         If String.Join("|", _song.Files) <> files Then Return "undo did not take the recording back"
@@ -2588,6 +2598,8 @@ Public Class MainForm
 
     ''' <summary>The result page with invented values, because the voice of the test song only speaks.</summary>
     Friend Sub TestScore()
+        Dim words = _song.Lyrics
+        If words.Count = 0 Then _song.Lyrics = New List(Of LyricLine) From {LyricLine.FromText(0.5, 3.5, "one two three"), LyricLine.FromText(4, 8, "four five six")}      ' or it would ask to write them
         ToggleKaraoke()
         Dim n = CInt(_song.Seconds / Singing.Step_), rnd As New Random(3)
         Dim singer(n - 1) As Double, mine(n - 1) As Double
@@ -2601,6 +2613,7 @@ Public Class MainForm
         _karaResult.Visible = True
         _karaResult.Tick(6)
         UpdateButtons()
+        _song.Lyrics = words
     End Sub
 
     Friend Sub TestPlay()

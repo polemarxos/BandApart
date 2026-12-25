@@ -13,6 +13,12 @@ Public Class SingingView
     ''' <summary>A line was clicked: play it.</summary>
     Public Event PlayFrom As EventHandler(Of Double)
 
+    Friend ReadOnly Property Score As Integer
+        Get
+            Return If(_report Is Nothing, -1, _report.Score)
+        End Get
+    End Property
+
     Public Sub New()
         SetStyle(ControlStyles.UserPaint Or ControlStyles.AllPaintingInWmPaint Or ControlStyles.OptimizedDoubleBuffer Or ControlStyles.ResizeRedraw, True)
         SetStyle(ControlStyles.Selectable, False)

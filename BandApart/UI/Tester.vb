@@ -227,7 +227,7 @@ Public Module Tester
             Dim kara = f.TestKaraoke(), karaClock = Stopwatch.StartNew()
             While Not kara.IsCompleted AndAlso karaClock.Elapsed.TotalSeconds < 120 : Wait(50) : End While
             Dim karaWrong = If(kara.IsCompletedSuccessfully, kara.Result, If(kara.IsFaulted, kara.Exception.ToString(), "it did not finish"))
-            Say(karaWrong Is Nothing OrElse karaWrong.StartsWith("no score"), "karaoke: lyrics, recording, delete, undo: " & If(karaWrong, "works, with a score"))
+            Say(karaWrong Is Nothing, "karaoke: lyrics, recording, delete, undo: " & If(karaWrong, "works, with a score"))
             f.TestScore()
             Shot(f, tag & "-24-score")
             Dim whole = f.Size
