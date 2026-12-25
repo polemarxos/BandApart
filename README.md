@@ -3,7 +3,7 @@
 <h1 align="center">BandApart</h1>
 
 <p align="center"><b>Splits any song into vocals, drums, bass, guitar, piano and the rest.</b><br>
-Mix it, sing it, play along with it, or cut it up. For Windows 10/11 (64-bit), in Greek and English.</p>
+Writes down the lyrics, turns it into karaoke and marks your singing. For Windows 10/11 (64-bit), in Greek and English.</p>
 
 <p align="center">
 <a href="https://github.com/polemarxos/BandApart/releases/latest"><b>Download</b></a> ·
@@ -15,10 +15,33 @@ Mix it, sing it, play along with it, or cut it up. For Windows 10/11 (64-bit), i
 
 Everything runs on your own computer: no account, no uploads, no subscription. BandApart downloads what it needs once and then works without internet.
 
+## Lyrics and karaoke
+
 | | |
 |---|---|
 | ![Karaoke with the lyrics](docs/screenshots/2-karaoke.png) | ![How well did I sing?](docs/screenshots/3-score.png) |
-| Karaoke: the singer goes, the words come | A score, line by line, next to the singer's notes |
+| The words are coloured as they are sung | A score, line by line, next to the singer's notes |
+
+**Lyrics**
+- **Create lyrics** listens to the vocals and writes the words down, each with its time. It finds the language by itself, or you choose it: Greek, English, Spanish, Italian, French, German, Portuguese, Turkish, Russian, Japanese or Korean.
+- They follow the song in large letters. Click a line to go there.
+- Singing is easy to mishear, so read them through: **Edit** corrects the words and the times. **Save LRC** keeps them in a file that other music players can read too.
+- The first time it downloads Whisper (about 600 MB). After that it works without internet.
+
+**Karaoke**
+1. Press **Karaoke**. The singer goes silent, the lyrics appear and the song waits at the start. If the song has no lyrics yet, they are written first.
+2. Press **Start** and sing. Wear headphones, so that the microphone hears only you.
+3. Stop, or sing to the end. **How well did I sing?** gives a score for the song and for every line, with your notes next to the singer's. An octave lower or higher counts as right.
+4. Your recording stays in the song as a track of its own. Listen to it, sing again, or delete it.
+
+**Karaoke video** saves an MP4 with the lyrics, without the singer or with your own voice. It also plays on a TV.
+
+Is the song too high or too low? **My key** on the **Play** tab listens to you for ten seconds and suggests the pitch that suits your voice.
+
+## More pictures
+
+| | |
+|---|---|
 | ![Chords to play along](docs/screenshots/4-play.png) | ![Editing](docs/screenshots/5-edit.png) |
 | Play along with chord pictures | Edit one instrument or all of them |
 
@@ -46,12 +69,6 @@ At the first song BandApart downloads a separation model (272–676 MB) that sui
 - Split further from the **Tools** menu: lead and backing vocals, or the drums into kick, snare, toms and cymbals.
 - If piano or guitar leaks into the vocals, **Remove instruments from the vocals** puts it back where it belongs. You can compare before and after.
 
-**Sing**
-- **Karaoke** silences the singer and shows the lyrics. If the song has none, they are written down from the vocals. Press **Start** and sing.
-- **How well did I sing?** gives a score for the song and for every line, with your notes next to the singer's. An octave lower or higher counts as right. Wear headphones, so that the microphone hears only you.
-- **Karaoke video** saves an MP4 with the words coloured as they are sung, without the singer or with your own voice.
-- **My key** (on the **Play** tab): sing for ten seconds and get the pitch that suits your voice.
-
 **Play along**
 - The **Play** tab shows the chord of now and the next ones, with pictures for guitar or piano, and suggests where to put the capo. It can count 1-2-3-4 before the song starts.
 - Intro, verse and chorus are marked: click one to go there, double-click to repeat it.
@@ -66,7 +83,8 @@ At the first song BandApart downloads a separation model (272–676 MB) that sui
 - Undo and redo for everything. The separated originals are always kept.
 
 **Export**
-- Separate instruments, karaoke or your own mix, as MP3, FLAC or WAV.
+- Separate instruments, the song without the singer, or your own mix, as MP3, FLAC or WAV.
+- Karaoke video as MP4, and the lyrics as LRC.
 
 Chords, parts, lyrics and scores are found by the computer, so they are sometimes wrong. Chords, parts and lyrics can be corrected.
 
@@ -94,6 +112,7 @@ Chords, parts, lyrics and scores are found by the computer, so they are sometime
 | Mel-RoFormer | 909 MB | about 6 GB | big model for the same job |
 | UVR MDX-Net Karaoke 2 | 53 MB | 1 GB | splits lead and backing vocals, only when you ask |
 | MDX23C DrumSep | 438 MB | about 4 GB | splits the drums, only when you ask |
+| Whisper large-v3-turbo | 574 MB | with or without a graphics card | writes the lyrics, only when you ask |
 | Demucs 6s | 272 MB | 2 GB, or no graphics card | fast; piano is its weak point |
 
 BandApart picks one by your graphics card; you can choose another in the settings. It uses DirectML, so NVIDIA, AMD and Intel cards work.
