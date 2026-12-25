@@ -82,8 +82,130 @@ Public Module Tester
                 Say(False, "windows " & tag & ": " & ex.ToString())
             End Try
         Next
+        If opts.Contains("demo") AndAlso done IsNot Nothing Then
+            Try
+                Demo(done)
+            Catch ex As Exception
+                Say(False, "demo: " & ex.ToString())
+            End Try
+        End If
         Return If(_failed = 0, 0, 2)
     End Function
+
+    ''' <summary>
+    ''' The pictures for the README: a longer song put together from the tracks of the test song, with words and notes made up
+    ''' for this purpose.
+    ''' </summary>
+    Private Sub Demo(source As Song)
+        Const Block As Integer = 8                                  ' seconds
+        Dim plan = {"intro", "verse", "verse", "chorus", "chorus", "verse", "verse", "chorus", "chorus", "solo", "chorus", "chorus", "outro"}
+        Dim words = {"Pack the car before the sun gets high", "Leave a note and never say goodbye", "Every window open to the sea", "Every mile is bringing you to me",
+                     "Sing it loud, the road is ours tonight", "Every star is turning on its light", "Hold my hand, we're never going slow", "Sing it loud and let the whole world know",
+                     "Coffee cups and maps we never read", "Little songs are running through my head", "Blue hills waking slowly in the rain", "One more turn and we are off again"}
+        Dim song As New Song With {.Title = "Sunday Road", .Artist = "Demo song", .Seconds = plan.Length * Block, .ModelName = source.ModelName, .Added = Date.Now, .Folder = Path.Combine(Paths.Library, "demo-road")}
+        Directory.CreateDirectory(song.Folder)
+        song.Files(Stems.Recording) = "recording.pcm"
+        Dim n = Block * Pcm.Rate
+        For k = 0 To Stems.Tracks - 1
+            If Not song.Has(k) Then Continue For
+            ' the test song has no piano: a guitar part takes its place in the picture
+            Dim from = If(k = Stems.Recording, 0, If(k = StemKind.Piano OrElse k = StemKind.Other, CInt(StemKind.Guitar), k))
+            Using target As New FileStream(song.TrackFile(k), FileMode.Create)
+                For b = 0 To plan.Length - 1
+                    Dim l() As Single = Nothing, rr() As Single = Nothing, sung = plan(b) = "verse" OrElse plan(b) = "chorus"
+                    SongEditor.ReadPart(source.TrackFile(from), If(from = 0, CLng(3.6 * Pcm.Rate), CLng((b Mod 3) * 8 + 4) * Pcm.Rate), n, l, rr)
+                    Dim loud = 1.0
+                    Select Case k
+                        Case StemKind.Vocals, Stems.Recording : loud = If(sung, If(plan(b) = "chorus", 1, 0.75) * If(k = 0, 1, 0.8), 0)
+                        Case StemKind.Drums : loud = If(plan(b) = "intro" OrElse plan(b) = "outro", 0.25, If(plan(b) = "verse", 0.65, 1))
+                        Case StemKind.Bass : loud = If(b = 0, 0, If(plan(b) = "verse", 0.75, 0.95))
+                        Case StemKind.Guitar : loud = If(plan(b) = "solo", 1, If(plan(b) = "chorus", 0.8, 0.45))
+                        Case StemKind.Piano : loud = If(plan(b) = "chorus", 0.35, If(plan(b) = "solo", 0.2, 0.7))
+                        Case StemKind.Other : loud = If(plan(b) = "chorus" OrElse plan(b) = "outro", 0.5, 0.06)
+                    End Select
+                    For i = 0 To n - 1
+                        Dim t = i / Pcm.Rate, g = loud
+                        If k = StemKind.Piano Then g *= Math.Exp(-(t Mod 1) * 2.2) * (0.6 + 0.4 * Math.Sin(b * 7 + Math.Floor(t) * 2.1))
+                        If k = StemKind.Other Then g *= 0.55 + 0.45 * Math.Sin(t * 0.79 + b)
+                        If k = StemKind.Guitar AndAlso loud < 1 Then g *= 0.75 + 0.25 * Math.Cos(t * Math.PI)
+                        If plan(b) = "outro" Then g *= 1 - t / Block
+                        l(i) *= CSng(g) : rr(i) *= CSng(g)
+                    Next
+                    PcmWriter.WriteTo(target, l, rr, 0, n)
+                Next
+            End Using
+        Next
+        Dim line = 0
+        song.Analysis = New SongAnalysis With {.Bpm = 120, .Key = "C", .ChordVersion = Analyzer.ChordVersion, .PartsVersion = Analyzer.PartsVersion}
+        For i = 0 To plan.Length * Block * 2 - 1 : song.Analysis.Beats.Add(i / 2) : Next
+        For b = 0 To plan.Length - 1
+            Dim kind = plan(b), names = If(kind = "chorus", {"F", "G", "C", "Am"}, {"C", "G", "Am", "F"})
+            For i = 0 To 3 : song.Analysis.Chords.Add(New ChordSpan With {.Start = b * Block + i * 2, .Finish = b * Block + i * 2 + 2, .Name = names(i)}) : Next
+            If b > 0 AndAlso plan(b - 1) = kind Then
+                song.Analysis.Parts.Last().Finish = (b + 1) * Block
+            Else
+                song.Analysis.Parts.Add(New SongPart With {.Start = b * Block, .Finish = (b + 1) * Block, .Kind = kind})
+                line = If(kind = "chorus", 4, If(b > 4, 8, 0))
+            End If
+            If kind <> "verse" AndAlso kind <> "chorus" Then Continue For
+            For i = 0 To 1
+                song.Lyrics.Add(LyricLine.FromText(b * Block + i * 4 + 0.3, b * Block + i * 4 + 3.5, words(line)))
+                line += 1
+            Next
+        Next
+        song.Save()
+        ' two more names for the list, with the sound of the test song
+        For Each other In {("Midnight Ferry", 1), ("Blue Kitchen", 2)}
+            Dim folder = Path.Combine(Paths.Library, "demo-" & other.Item2)
+            Directory.CreateDirectory(folder)
+            For Each f In Directory.GetFiles(source.Folder) : File.Copy(f, Path.Combine(folder, Path.GetFileName(f)), True) : Next
+            Dim copy = SongLibrary.LoadAll().First(Function(x) x.Folder = folder)
+            copy.Title = other.Item1 : copy.Artist = "Demo song" : copy.Added = Date.Now.AddDays(-other.Item2)
+            copy.Save()
+        Next
+        Directory.Delete(source.Folder, True)
+        ' how the made-up singer and the made-up user sang
+        Dim frames = CInt(song.Seconds / Singing.Step_), singer(frames - 1) As Double, mine(frames - 1) As Double
+        Array.Fill(singer, Double.NaN) : Array.Fill(mine, Double.NaN)
+        Dim tune = {60, 62, 64, 64, 65, 64, 62, 60, 67, 65, 64, 62}
+        For q = 0 To song.Lyrics.Count - 1
+            Dim off = {0.1, -0.3, 0.2, -0.5, 0.1, 0.3, -1.15, 0.2, -0.2, 0.95, 0.1, -0.3}(q Mod 12)
+            For w = 0 To song.Lyrics(q).Words.Count - 1
+                Dim word = song.Lyrics(q).Words(w)
+                For i = CInt(word.Start / Singing.Step_) To CInt((word.Finish - 0.05) / Singing.Step_)
+                    singer(i) = tune((q * 3 + w) Mod 12) + 0.12 * Math.Sin(i * 0.6)
+                    If i > CInt(word.Start / Singing.Step_) + 1 AndAlso Not (q Mod 12 = 9 AndAlso w > 5) Then mine(i) = singer(i) + off + 0.35 * Math.Sin(i * 0.13 + q)
+                Next
+            Next
+        Next
+        Dim report = Singing.Compare(singer, mine, song.Lyrics)
+        For Each look In {(True, "dark"), (False, "light")}
+            Theme.Dark = look.Item1
+            Lang.Greek = False
+            Dim settings As New AppSettings With {.WindowW = 1280, .WindowH = 800, .CountIn = True, .PlayInstrument = "guitar"}
+            Using f As New MainForm(settings)
+                f.Show()
+                Dim at = SongLibrary.LoadAll().FindIndex(Function(x) x.Title = song.Title)
+                f.TestSelect(at, 43.4, 0)
+                Wait(2500)
+                f.TestSelect(at, 43.4, 0)
+                Shot(f, "readme-" & look.Item2 & "-mixer")
+                f.TestSelect(at, 27, 3)
+                Wait(300)
+                f.TestSelect(at, 27, 3)
+                Shot(f, "readme-" & look.Item2 & "-play")
+                f.DemoEdit(New Selection With {.From = 24 * 44100L, .UpTo = 40 * 44100L, .Tracks = New List(Of Integer) From {StemKind.Drums, StemKind.Bass, StemKind.Guitar}})
+                Shot(f, "readme-" & look.Item2 & "-edit")
+                f.DemoKaraoke(26.2)
+                Wait(1500)
+                Shot(f, "readme-" & look.Item2 & "-karaoke")
+                f.DemoScore(report, 27.4)
+                Shot(f, "readme-" & look.Item2 & "-score")
+                Say(report.Score > 60 AndAlso report.Score < 98, "pictures for the README, score " & report.Score)
+                f.Close()
+            End Using
+        Next
+    End Sub
 
     ''' <summary>Item1: how close the vocals are to the real voice. Item2: how loud they are in the first 1.5 s, where nobody speaks.</summary>
     Private Function Quality(real As String, vocals As String) As Tuple(Of Double, Double)

@@ -2616,6 +2616,26 @@ Public Class MainForm
         _song.Lyrics = words
     End Sub
 
+    Friend Sub DemoEdit(part As Selection)
+        ShowTab(1)
+        SeekTo(part.From / Pcm.Rate)
+        _mixer.SetChosen(part)
+    End Sub
+
+    Friend Sub DemoKaraoke(seconds As Double)
+        ToggleKaraoke()
+        SeekTo(seconds)
+    End Sub
+
+    Friend Sub DemoScore(report As SingingReport, seconds As Double)
+        _karaResult.Open(report)
+        _karaLyrics.Visible = False
+        _karaResult.Visible = True
+        SeekTo(seconds)
+        _karaState.Text = Lang.T("Η ηχογράφησή σου είναι και στον μίκτη, σαν δικό της κανάλι. Play για να την ακούσεις.", "Your recording is also in the mixer, as a track of its own. Press Play to hear it.")
+        UpdateButtons()
+    End Sub
+
     Friend Sub TestPlay()
         TogglePlay()
     End Sub
