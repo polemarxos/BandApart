@@ -110,8 +110,8 @@ Public Module Singing
             Next
         Next
         If total = 0 Then Return (0, 0, 0, 0)
-        Dim notes = If(sang = 0, 0, Math.Clamp((credit_ / sang - Chance) / (0.9 - Chance), 0, 1))
-        Dim with_ = Math.Clamp(joined / total / 0.9, 0, 1)
+        Dim notes = If(sang = 0, 0, Math.Clamp((credit_ / sang - Chance) / (0.98 - Chance), 0, 1))
+        Dim with_ = Math.Clamp(joined / total / 0.95, 0, 1)
         Return (CInt(100 * notes * Math.Min(1, 0.1 + 0.9 * with_)), notes, with_, total)
     End Function
 

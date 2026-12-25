@@ -244,7 +244,12 @@ Public Class PlayView
             Theme.Fill(g, r, Dip(5), Theme.Mix(c, Theme.Back, If(now, 0.35, If(i = _hot, 0.55, 0.68))))
             Dim name = SongPart.Title(parts, i)
             If TextWidth(name, Theme.F(9, True)) > r.Width - Dip(6) Then name = SongPart.NameOf_(parts(i).Kind)
-            If TextWidth(name, Theme.F(9, True)) > r.Width - Dip(4) Then name = name.Substring(0, 1)
+            ' too narrow for the word: the beginning of it, or nothing
+            Dim full = name, left = name.Length
+            While left > 0 AndAlso TextWidth(name, Theme.F(9, True)) > r.Width - Dip(4)
+                left -= 1
+                name = If(left < 2, "", full.Substring(0, left) & "…")
+            End While
             Theme.Text(g, name, Theme.F(9, True), r, If(Theme.Dark, Color.White, Theme.Ink), CenterText)
         Next
         Dim bar = New Rectangle(Dip(20), y + Dip(20), Width - Dip(40), Dip(34))

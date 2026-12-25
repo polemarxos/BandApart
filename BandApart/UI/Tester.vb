@@ -166,7 +166,7 @@ Public Module Tester
         Array.Fill(singer, Double.NaN) : Array.Fill(mine, Double.NaN)
         Dim tune = {60, 62, 64, 64, 65, 64, 62, 60, 67, 65, 64, 62}
         For q = 0 To song.Lyrics.Count - 1
-            Dim off = {0.1, -0.3, 0.2, -0.5, 0.1, 0.3, -1.15, 0.2, -0.2, 0.95, 0.1, -0.3}(q Mod 12)
+            Dim off = {0.1, -0.9, 0.2, -0.5, 0.1, 0.6, -1.25, 0.9, -0.2, 1.1, 0.1, -0.8}(q Mod 12)
             For w = 0 To song.Lyrics(q).Words.Count - 1
                 Dim word = song.Lyrics(q).Words(w)
                 For i = CInt(word.Start / Singing.Step_) To CInt((word.Finish - 0.05) / Singing.Step_)
@@ -186,18 +186,18 @@ Public Module Tester
                 f.TestSelect(at, 43.4, 0)
                 Wait(2500)
                 f.TestSelect(at, 43.4, 0)
-                Shot(f, "readme-" & look.Item2 & "-mixer")
+                Screen_(f, "readme-" & look.Item2 & "-mixer")
                 f.TestSelect(at, 27, 3)
                 Wait(300)
                 f.TestSelect(at, 27, 3)
-                Shot(f, "readme-" & look.Item2 & "-play")
+                Screen_(f, "readme-" & look.Item2 & "-play")
                 f.DemoEdit(New Selection With {.From = 24 * 44100L, .UpTo = 40 * 44100L, .Tracks = New List(Of Integer) From {StemKind.Drums, StemKind.Bass, StemKind.Guitar}})
-                Shot(f, "readme-" & look.Item2 & "-edit")
+                Screen_(f, "readme-" & look.Item2 & "-edit")
                 f.DemoKaraoke(26.2)
                 Wait(1500)
-                Shot(f, "readme-" & look.Item2 & "-karaoke")
+                Screen_(f, "readme-" & look.Item2 & "-karaoke")
                 f.DemoScore(report, 27.4)
-                Shot(f, "readme-" & look.Item2 & "-score")
+                Screen_(f, "readme-" & look.Item2 & "-score")
                 Say(report.Score > 60 AndAlso report.Score < 98, "pictures for the README, score " & report.Score)
                 f.Close()
             End Using
@@ -234,6 +234,19 @@ Public Module Tester
         Wait(500)
         Using b As New Bitmap(f.Width, f.Height)
             f.DrawToBitmap(b, New Rectangle(Point.Empty, b.Size))
+            b.Save(Path.Combine(_out, name & ".png"))
+        End Using
+        CheckLayout(f, f, name)
+    End Sub
+
+    ''' <summary>What is really on the screen, without the frame of the window.</summary>
+    Private Sub Screen_(f As Form, name As String)
+        f.TopMost = True
+        f.Activate()
+        Cursor.Position = New Point(f.Right - 3, f.Bottom - 3)
+        Wait(600)
+        Using b As New Bitmap(f.ClientSize.Width, f.ClientSize.Height), g = Graphics.FromImage(b)
+            g.CopyFromScreen(f.PointToScreen(Point.Empty), Point.Empty, b.Size)
             b.Save(Path.Combine(_out, name & ".png"))
         End Using
         CheckLayout(f, f, name)

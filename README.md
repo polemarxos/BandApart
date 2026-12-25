@@ -1,31 +1,76 @@
 <p align="center"><img src="docs/icon.png" width="128" alt="BandApart icon"></p>
 
-# BandApart
+<h1 align="center">BandApart</h1>
 
-**Splits any song into vocals, drums, bass, guitar, piano and the rest.** For Windows 10/11 (64-bit). Greek and English.
+<p align="center"><b>Splits any song into vocals, drums, bass, guitar, piano and the rest.</b><br>
+Mix it, sing it, play along with it, or cut it up. For Windows 10/11 (64-bit), in Greek and English.</p>
+
+<p align="center">
+<a href="https://github.com/polemarxos/BandApart/releases/latest"><b>Download</b></a> ·
+<a href="https://polemarxos.github.io/app/bandapart/">Web page</a> ·
+<a href="CHANGELOG.md">What's new</a>
+</p>
+
+![Mixer with one track for each instrument](docs/screenshots/1-mixer.png)
 
 Everything runs on your own computer: no account, no uploads, no subscription. BandApart downloads what it needs once and then works without internet.
 
 | | |
 |---|---|
-| ![Mixer](docs/screenshots/1-mixer.png) | ![Edit](docs/screenshots/2-edit.png) |
-| ![Lyrics](docs/screenshots/3-lyrics.png) | ![Mixer, light theme](docs/screenshots/4-mixer-light.png) |
+| ![Karaoke with the lyrics](docs/screenshots/2-karaoke.png) | ![How well did I sing?](docs/screenshots/3-score.png) |
+| Karaoke: the singer goes, the words come | A score, line by line, next to the singer's notes |
+| ![Chords to play along](docs/screenshots/4-play.png) | ![Editing](docs/screenshots/5-edit.png) |
+| Play along with chord pictures | Edit one instrument or all of them |
+
+## Install
+
+1. Open the [latest release](https://github.com/polemarxos/BandApart/releases/latest).
+2. Take `BandApart-Setup-….exe` (installer) or `BandApart-win-x64.zip` (portable: unzip and run `BandApart.exe`). Nothing else has to be installed.
+3. Windows may say it doesn't know the program, because it is not signed: **More info › Run anyway**.
+
+At the first song BandApart downloads a separation model (272–676 MB) that suits your graphics card. After that it tells you when there is a new version and updates itself if you say yes.
+
+**What it needs:** Windows 10 or 11, 64-bit, and a few GB of disk space. A graphics card with 8 GB or more gives the best quality: a 4½-minute song took 43 seconds on an RTX 5070 Ti. Without one it works with the processor, more slowly.
+
+## How to use it
+
+1. Drop a song on the window: MP3, FLAC, WAV, M4A, OGG, a video, or a whole folder.
+2. Wait for the separation. The song stays in the library, so this happens only once.
+3. Press Play and choose what you want to hear.
 
 ## What it does
 
-- **Separate** – drop MP3, FLAC, WAV, M4A, OGG or video files (or a whole folder) on the window.
-- **Mix** – volume, mute, solo and left/right for every instrument, with waveforms.
-- **Practise** – loop a part, slow it down without changing the pitch, change the key, play with a metronome.
-- **Edit** – select a part of one instrument or of all, then cut, copy, paste, delete or silence it, with undo. Effects with preview: fades, volume, normalize, noise removal, equalizer, compressor, reverb, echo. The separated originals are always kept.
-- **Record** – sing or play along; the microphone goes to its own track, lined up with the song.
-- **See the music** – tempo, key and chords along the song. **Simple** shows major and minor; **Full** also 7, maj7, m7, sus, 6, add9, dim, aug, power chords and other bass notes (C/E). Click a chord to change it. Chords follow when you change the pitch.
-- **Play along** – the **Play** tab shows the chord of now and the next ones with pictures for guitar or piano, suggests where to put the capo, counts 1-2-3-4 before the song starts, and marks intro, verse and chorus: click one to go there, double-click to repeat it. The parts are a guess; right-click one to change it.
-- **Chord sheet** – the lyrics with the chords above them, to print or to save as PDF or text.
-- **Find my key** – sing for ten seconds (or choose your kind of voice) and get the pitch in which you can sing the song.
-- **Split further** – lead and backing vocals, or the drums into kick, snare, toms and cymbals (**Tools** menu). Undo brings the whole track back.
-- **Mashup** – the voice of one song over the music of another, with speed and key matched.
-- **Karaoke** – press **Karaoke**: the singer goes, the lyrics appear (they are written down from the vocals if there are none) and the song waits at the start. Press **Start** and sing; when you stop, **How well did I sing?** shows a score, every line, and your notes next to the singer's. An octave lower or higher counts as right. Your recording becomes a track in the mixer, and can go into the **karaoke video**. Everything happens on your computer.
-- **Export** – separate instruments, karaoke or your own mix, as MP3, FLAC or WAV, or a **karaoke video** (MP4) with the words coloured as they are sung.
+**Listen and mix**
+- Volume, mute, solo and left/right for every instrument, with waveforms.
+- Loop a part, slow it down without changing the pitch, change the key, play with a metronome.
+- Split further from the **Tools** menu: lead and backing vocals, or the drums into kick, snare, toms and cymbals.
+- If piano or guitar leaks into the vocals, **Remove instruments from the vocals** puts it back where it belongs. You can compare before and after.
+
+**Sing**
+- **Karaoke** silences the singer and shows the lyrics. If the song has none, they are written down from the vocals. Press **Start** and sing.
+- **How well did I sing?** gives a score for the song and for every line, with your notes next to the singer's. An octave lower or higher counts as right. Wear headphones, so that the microphone hears only you.
+- **Karaoke video** saves an MP4 with the words coloured as they are sung, without the singer or with your own voice.
+- **My key** (on the **Play** tab): sing for ten seconds and get the pitch that suits your voice.
+
+**Play along**
+- The **Play** tab shows the chord of now and the next ones, with pictures for guitar or piano, and suggests where to put the capo. It can count 1-2-3-4 before the song starts.
+- Intro, verse and chorus are marked: click one to go there, double-click to repeat it.
+- **Simple** shows major and minor chords; **Full** also 7, maj7, m7, sus, 6, add9, dim, aug, power chords and other bass notes (C/E). Chords follow when you change the pitch.
+- **Chord sheet**: the lyrics with the chords above them, to print or to save as PDF or text.
+
+**Edit**
+- Select a part of one instrument or of all, then cut, copy, paste, delete or silence it.
+- Effects with preview: fades, volume, normalize, noise removal, equalizer, compressor, reverb, echo.
+- Record the microphone to its own track, lined up with the song.
+- **Mashup**: the voice of one song over the music of another, with speed and key matched.
+- Undo and redo for everything. The separated originals are always kept.
+
+**Export**
+- Separate instruments, karaoke or your own mix, as MP3, FLAC or WAV.
+
+Chords, parts, lyrics and scores are found by the computer, so they are sometimes wrong. Chords, parts and lyrics can be corrected.
+
+## Keys
 
 | Key | |
 |---|---|
@@ -33,7 +78,7 @@ Everything runs on your own computer: no account, no uploads, no subscription. B
 | ← → | 5 seconds back / forward |
 | L | loop |
 | K | karaoke |
-| Ctrl+Z / Ctrl+Y | undo / redo, also with the arrows at the top: edits, splits, chords, lyrics, volumes, mute, solo, speed and pitch |
+| Ctrl+Z / Ctrl+Y | undo / redo |
 | Ctrl+X / C / V / A, Delete | cut, copy, paste, select all, delete (Edit tab) |
 | R | record (Edit tab) |
 | 1–9 / Shift+1–9 | mute / solo an instrument |
