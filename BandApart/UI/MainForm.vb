@@ -23,6 +23,8 @@ Public Class MainForm
     ' right
     Private ReadOnly _main As New Panel, _empty As New EmptyView, _songPanel As New Panel, _head As New Panel, _content As New Panel, _bar As New Panel
     Private ReadOnly _tabMixer As Btn, _tabEdit As Btn, _tabLyrics As Btn, _tabPlay As Btn, _tools As Btn, _export As Btn, _settings As Btn
+    Private ReadOnly _karaPage As New Panel, _karaBar As New Panel, _karaLyrics As New LyricsView, _karaResult As New SingingView, _karaState As New Label
+    Private ReadOnly _karaStart As Btn, _karaScore As Btn, _karaVideo As Btn, _karaWords As Btn, _karaDelete As Btn
     Private ReadOnly _playPage As New Panel, _playBar As New Panel, _playView As New PlayView
     Private ReadOnly _instrument As New Choice, _capo As New Choice, _countBtn As Btn, _keyBtn As Btn, _sheetBtn As Btn
     Private ReadOnly _mixer As New MixerView, _lyricsPage As New Panel, _lyricsBar As New Panel, _lyrics As New LyricsView
@@ -38,7 +40,7 @@ Public Class MainForm
     Private _editing As Boolean          ' a change is being written
     Private _recorder As Recorder
     ' player bar
-    Private ReadOnly _play As Btn, _start As Btn, _back As Btn, _fwd As Btn, _loop As Btn, _ramp As Btn, _click As Btn, _karaoke As Btn
+    Private ReadOnly _play As Btn, _start As Btn, _back As Btn, _fwd As Btn, _loop As Btn, _click As Btn, _karaoke As Btn
     Private ReadOnly _speed As New Slider, _pitch As New Slider, _volume As New Slider
     Private ReadOnly _tips As New ToolTip With {.InitialDelay = 500, .ReshowDelay = 100}
     Private ReadOnly _timer As New System.Windows.Forms.Timer With {.Interval = 33}
@@ -208,6 +210,36 @@ Public Class MainForm
         _playPage.Controls.Add(_playBar)
         _content.Controls.Add(_mixer)
         _content.Controls.Add(_playPage)
+        _karaPage.Dock = DockStyle.Fill
+        _karaPage.Visible = False
+        _karaPage.BackColor = Theme.Back
+        _karaLyrics.Dock = DockStyle.Fill
+        _karaLyrics.EmptyText = Lang.T("Αυτό το τραγούδι δεν έχει στίχους ακόμη.", "This song has no lyrics yet.")
+        _karaResult.Dock = DockStyle.Fill
+        _karaResult.Visible = False
+        _karaBar.Dock = DockStyle.Top
+        _karaBar.Height = Dip(76)
+        _karaBar.BackColor = Theme.Back
+        _karaStart = New Btn(Lang.T("Ξεκίνα", "Start"), "recording", Look.Primary)
+        _karaScore = New Btn(Lang.T("Πόσο καλά τραγούδησα;", "How well did I sing?"), "check")
+        _karaVideo = New Btn(Lang.T("Βίντεο καραόκε…", "Karaoke video…"), "video")
+        _karaWords = New Btn(Lang.T("Δημιουργία στίχων", "Create lyrics"), "lyrics")
+        _karaDelete = New Btn("", "trash") With {.Width = Dip(38)}
+        For Each b In {_karaStart, _karaScore, _karaVideo, _karaDelete, _karaWords}
+            b.TabStop = False
+            _karaBar.Controls.Add(b)
+        Next
+        _karaState.AutoSize = False
+        _karaState.TextAlign = ContentAlignment.MiddleLeft
+        _karaState.ForeColor = Theme.Dim_
+        _karaState.AutoEllipsis = True
+        _karaState.UseMnemonic = False
+        _karaBar.Controls.Add(_karaState)
+        AddHandler _karaBar.Resize, Sub() _karaState.Bounds = New Rectangle(Dip(20), Dip(44), Math.Max(Dip(10), _karaBar.Width - Dip(40)), Dip(26))
+        _karaPage.Controls.Add(_karaLyrics)
+        _karaPage.Controls.Add(_karaResult)
+        _karaPage.Controls.Add(_karaBar)
+        _content.Controls.Add(_karaPage)
         _content.Controls.Add(_lyricsPage)
         _content.Controls.Add(_editBar)
         _beforeBtn = New Btn(Lang.T("Πριν", "Before"))
@@ -240,7 +272,6 @@ Public Class MainForm
         _back = New Btn("", "back", Look.Ghost) With {.Width = Dip(36)}
         _fwd = New Btn("", "forward", Look.Ghost) With {.Width = Dip(36)}
         _loop = New Btn("", "loop") With {.Width = Dip(40)}
-        _ramp = New Btn(Lang.T("Εξάσκηση", "Practice"), "practice")
         _click = New Btn("", "metronome") With {.Width = Dip(40)}
         _karaoke = New Btn(Lang.T("Καραόκε", "Karaoke"), "vocals")
         _speed.Caption = Lang.T("Ταχύτητα", "Speed") : _speed.Minimum = 0.5 : _speed.Maximum = 1.5 : _speed.StepSize = 0.05 : _speed.DefaultValue = 1
@@ -251,7 +282,7 @@ Public Class MainForm
         _volume.Caption = Lang.T("Ένταση", "Volume") : _volume.Maximum = 1.5 : _volume.StepSize = 0.05 : _volume.DefaultValue = 0.9
         _volume.Format = Function(v) CInt(v * 100) & "%"
         _volume.Value = settings.Volume
-        For Each c In New Control() {_play, _start, _back, _fwd, _loop, _ramp, _click, _karaoke, _speed, _pitch, _volume}
+        For Each c In New Control() {_play, _start, _back, _fwd, _loop, _click, _karaoke, _speed, _pitch, _volume}
             _bar.Controls.Add(c)
         Next
         AddHandler _bar.Resize, Sub() LayoutBar()
@@ -270,7 +301,7 @@ Public Class MainForm
         Controls.Add(_side)
 
         ' the space bar belongs to play/pause, so no button may keep the focus
-        For Each b In {_play, _start, _back, _fwd, _loop, _ramp, _click, _karaoke, _tabMixer, _tabPlay, _tools, _tabLyrics, _export, _settings, _open, _makeLyrics, _lyricsLang, _editLyrics, _saveLrc, _tabEdit, _undoBtn, _redoBtn, _cutBtn, _copyBtn, _pasteBtn, _deleteBtn, _silenceBtn, _fxBtn, _recBtn}
+        For Each b In {_play, _start, _back, _fwd, _loop, _click, _karaoke, _tabMixer, _tabPlay, _tools, _tabLyrics, _export, _settings, _open, _makeLyrics, _lyricsLang, _editLyrics, _saveLrc, _tabEdit, _undoBtn, _redoBtn, _cutBtn, _copyBtn, _pasteBtn, _deleteBtn, _silenceBtn, _fxBtn, _recBtn}
             b.TabStop = False
         Next
 
@@ -288,6 +319,17 @@ Public Class MainForm
         AddHandler _tabEdit.Click, Sub() ShowTab(1)
         AddHandler _tabLyrics.Click, Sub() ShowTab(2)
         AddHandler _tabPlay.Click, Sub() ShowTab(3)
+        AddHandler _karaStart.Click, Sub() If _recorder Is Nothing Then StartSinging() Else StopRecording(True)
+        AddHandler _karaScore.Click, Sub() ShowScore()
+        AddHandler _karaVideo.Click, Sub() ShowExport(3)
+        AddHandler _karaWords.Click, Sub() MakeLyrics()
+        AddHandler _karaDelete.Click, Sub() DeleteRecording()
+        AddHandler _karaLyrics.SeekTo, Sub(s, t) SeekTo(t)
+        AddHandler _karaResult.PlayFrom, Sub(s, t)
+                                             SeekTo(t)
+                                             If Not _player.Playing Then TogglePlay()
+                                         End Sub
+        AddHandler _mixer.DeleteRecording, Sub() DeleteRecording()
         AddHandler _tools.Click, Sub() ToolsMenu()
         AddHandler _instrument.Changed, Sub()
                                             _set.PlayInstrument = _instrument.Value
@@ -326,7 +368,6 @@ Public Class MainForm
         AddHandler _back.Click, Sub() Skip(-5)
         AddHandler _fwd.Click, Sub() Skip(5)
         AddHandler _loop.Click, Sub() ToggleLoop()
-        AddHandler _ramp.Click, Sub() ToggleRamp()
         AddHandler _click.Click, Sub() ToggleClick()
         AddHandler _karaoke.Click, Sub() ToggleKaraoke()
         AddHandler _speed.Moved, Sub()
@@ -370,13 +411,13 @@ Public Class MainForm
         For Each tip In {(DirectCast(_play, Control), Lang.T("Αναπαραγωγή / παύση (Space)", "Play / pause (Space)")), (_start, Lang.T("Από την αρχή (Home)", "To the start (Home)")),
                          (_back, Lang.T("5 δευτερόλεπτα πίσω (←)", "5 seconds back (←)")), (_fwd, Lang.T("5 δευτερόλεπτα μπροστά (→)", "5 seconds forward (→)")),
                          (_loop, Lang.T("Επανάληψη τμήματος (L). Σύρε στον χάρακα για να το διαλέξεις.", "Loop a part (L). Drag the ruler to choose it.")),
-                         (_ramp, Lang.T("Εξάσκηση: παίζει ένα κομμάτι ξανά και ξανά, αρχίζει αργά (70%) και γίνεται λίγο πιο γρήγορο κάθε φορά." & vbCrLf & "Ξαναπάτησέ το και όλα γυρίζουν όπως ήταν.", "Practice: plays a part again and again, starts slowly (70%) and gets a little faster each time." & vbCrLf & "Click again and everything goes back to how it was.")),
-                         (_click, Lang.T("Μετρονόμος στον ρυθμό του τραγουδιού", "Metronome on the beat of the song")), (_karaoke, Lang.T("Χωρίς φωνή (K)", "Without vocals (K)")),
+                         (_click, Lang.T("Μετρονόμος στον ρυθμό του τραγουδιού", "Metronome on the beat of the song")), (_karaoke, Lang.T("Καραόκε: οι στίχοι, η ηχογράφησή σου και πόσο καλά τραγούδησες (K)", "Karaoke: the lyrics, your recording and how well you sang (K)")),
+                         (_karaDelete, Lang.T("Διαγραφή της ηχογράφησης", "Delete the recording")), (_karaVideo, Lang.T("Αποθήκευση σε βίντεο MP4 με τους στίχους, και με τη δική σου φωνή αν θέλεις", "Save as an MP4 video with the lyrics, and with your own voice if you like")),
                          (_cutBtn, Lang.T("Αποκοπή (Ctrl+X)", "Cut (Ctrl+X)")), (_copyBtn, Lang.T("Αντιγραφή (Ctrl+C)", "Copy (Ctrl+C)")), (_pasteBtn, Lang.T("Επικόλληση εκεί που έκανες κλικ (Ctrl+V)" & vbCrLf & "Από πάνω, χωρίς να μετακινηθεί τίποτα: Ctrl+Shift+V", "Paste where you clicked (Ctrl+V)" & vbCrLf & "Paste over, nothing moves: Ctrl+Shift+V")),
                          (_deleteBtn, Lang.T("Διαγραφή (Delete): ό,τι ακολουθεί έρχεται μπροστά", "Delete (Del): what follows moves forward")), (_silenceBtn, Lang.T("Σίγαση του κομματιού: τίποτα δεν μετακινείται", "Silence the part: nothing moves")),
                          (_recBtn, Lang.T("Γράφει από το μικρόφωνο σε δικό του κανάλι, ενώ παίζει το τραγούδι (R)", "Records the microphone to its own track while the song plays (R)")),
                          (_countBtn, Lang.T("Τέσσερα χτυπήματα πριν ξεκινήσει το τραγούδι", "Four clicks before the song starts")), (_keyBtn, Lang.T("Βρες τον τόνο που ταιριάζει στη φωνή σου", "Find the pitch that suits your voice")),
-                         (_capo, Lang.T("Το καπό κάνει τις δύσκολες συγχορδίες εύκολες", "A capo turns hard chords into easy ones")), (_tools, Lang.T("Εργαλεία: διαχωρισμοί, τόνος, mashup, φύλλο", "Tools: splits, key, mashup, sheet")), (_export, Lang.T("Εξαγωγή σε αρχείο", "Export to a file")),
+                         (_capo, Lang.T("Το καπό κάνει τις δύσκολες συγχορδίες εύκολες", "A capo turns hard chords into easy ones")), (_tools, Lang.T("Εργαλεία: διαχωρισμοί, καθαρισμός φωνής, mashup", "Tools: splits, cleaning the vocals, mashup")), (_export, Lang.T("Εξαγωγή σε αρχείο", "Export to a file")),
                          (_settings, Lang.T("Ρυθμίσεις", "Settings")), (_speed, Lang.T("Διπλό κλικ: κανονική ταχύτητα", "Double-click: normal speed")), (_pitch, Lang.T("Ημιτόνια. Διπλό κλικ: αρχικός τόνος", "Semitones. Double-click: original pitch"))}
             _tips.SetToolTip(tip.Item1, tip.Item2)
         Next
@@ -447,15 +488,12 @@ Public Class MainForm
         Next
         _timeX = x + Dip(8)
         x = _timeX + Dip(96)
-        ' in a narrow window these two buttons show only their icons
-        Dim wide = _bar.Width - x >= Dip(690)
-        _ramp.Text = If(wide, Lang.T("Εξάσκηση", "Practice"), "")
-        _ramp.Fit()
-        If Not wide Then _ramp.Width = Dip(40)
+        ' in a narrow window this button shows only its icon
+        Dim wide = _bar.Width - x >= Dip(560)
         _karaoke.Text = If(wide, Lang.T("Καραόκε", "Karaoke"), "")
         _karaoke.Fit()
         If Not wide Then _karaoke.Width = Dip(40)
-        For Each b In {_loop, _ramp, _click, _karaoke}
+        For Each b In {_loop, _click, _karaoke}
             b.Location = New Point(x, cy - b.Height \ 2)
             x = b.Right + Dip(6)
         Next
@@ -508,9 +546,11 @@ Public Class MainForm
         Theme.Text(e.Graphics, second, Theme.F(9), New Rectangle(_timeX, Dip(43), Dip(90), Dip(20)), Theme.Dim_, LeftText)
     End Sub
 
-    ''' <summary>0 mixer, 1 edit, 2 lyrics, 3 play along.</summary>
+    ''' <summary>0 mixer, 1 edit, 2 lyrics, 3 play along, 4 karaoke.</summary>
     Private Sub ShowTab(tab As Integer)
         If tab <> 1 Then StopRecording(True)
+        If tab <> 4 Then LeaveKaraoke()
+        _karaPage.Visible = tab = 4
         _tabMixer.Checked = tab = 0
         _tabEdit.Checked = tab = 1
         _tabLyrics.Checked = tab = 2
@@ -543,8 +583,10 @@ Public Class MainForm
     End Sub
 
     Private Function CurrentSound() As SoundState
-        ' while practising, the speed goes up by itself; what counts is the one the user had
-        Return New SoundState With {.Mix = _song.Mix.Copy(), .Speed = If(_engine.RampUp, _speedBefore, _speed.Value), .Pitch = _pitch.Value}
+        ' karaoke silences the singer only for as long as it is open
+        Dim mix = _song.Mix.Copy()
+        If _karaokeOn Then mix.Mute(0) = _singerMute
+        Return New SoundState With {.Mix = mix, .Speed = _speed.Value, .Pitch = _pitch.Value}
     End Function
 
     ''' <summary>Puts a move of a slider or button into the undo history.</summary>
@@ -563,10 +605,12 @@ Public Class MainForm
         If redo Then _editor.Redo() Else _editor.Undo()
         Dim s = _editor.Sound, m = _song.Mix
         s.Mix.Volume.CopyTo(m.Volume, 0) : s.Mix.Pan.CopyTo(m.Pan, 0) : s.Mix.Mute.CopyTo(m.Mute, 0) : s.Mix.Solo.CopyTo(m.Solo, 0)
-        If _speed.Value <> s.Speed AndAlso Not _engine.RampUp Then _speed.Value = s.Speed : _engine.Speed = s.Speed
+        If _karaokeOn Then _singerMute = m.Mute(0) : m.Mute(0) = True
+        If _speed.Value <> s.Speed Then _speed.Value = s.Speed : _engine.Speed = s.Speed
         If _pitch.Value <> s.Pitch Then _pitch.Value = s.Pitch : SetPitch()
         _engine.Beats = _song.Analysis.Beats.Select(Function(b) CLng(b * Pcm.Rate)).ToArray()
         _lyrics.Open(_song.Lyrics)
+        _karaLyrics.Open(_song.Lyrics)
         _lyrics.Tick(Position())
         ChordsChanged()
         _head.Invalidate()
@@ -629,7 +673,6 @@ Public Class MainForm
         End If
         _saveTimer.Stop()
         _player.Pause()
-        StopPractice(True)
         Dim at = _engine.Position
         If Not _toggling Then HideResult()          ' another change: the comparison is over
         _editing = True
@@ -669,12 +712,14 @@ Public Class MainForm
         _engine = fresh
         MakePlayer()
         old.Dispose()
+        If _karaokeOn Then _karaResult.Visible = False : _karaLyrics.Visible = True       ' the score was for something else
         _editor.Sound = CurrentSound()
         _editor.CleanUp()              ' versions that were still open a moment ago
         _mixer.Reopen(fresh)
         _playView.Open(_song, fresh)
         SetUpPlay()
         _lyrics.Open(_song.Lyrics)
+        _karaLyrics.Open(_song.Lyrics)
         _head.Invalidate()
         _list.Invalidate()
         UpdateButtons()
@@ -793,6 +838,7 @@ Public Class MainForm
         m.Items.Add(New ToolStripSeparator)
         add(Lang.T("Διαγραφή", "Delete"), "Del", part, Sub() DeletePart())
         add(Lang.T("Σίγαση", "Silence"), "", part, Sub() RunEffect("silence"))
+        If _song.Has(Stems.Recording) Then add(Lang.T("Διαγραφή της ηχογράφησης", "Delete the recording"), "", True, Sub() DeleteRecording())
         Theme.StyleMenu(m)
         AddHandler m.Closed, Sub() BeginInvoke(Sub() m.Dispose())
         m.Show(_mixer, at)
@@ -995,10 +1041,6 @@ Public Class MainForm
         m.Items.Add(CleanName(False), Nothing, Sub() CleanVocals(False))
         m.Items.Add(CleanName(True), Nothing, Sub() CleanVocals(True))
         m.Items.Add(New ToolStripSeparator)
-        m.Items.Add(Lang.T("Βρες τον τόνο μου…", "Find my key…"), Nothing, Sub() FindMyKey())
-        m.Items.Add(Lang.T("Φύλλο συγχορδιών…", "Chord sheet…"), Nothing, Sub() ShowSheet())
-        m.Items.Add(Lang.T("Βίντεο καραόκε…", "Karaoke video…"), Nothing, Sub() ShowExport(3))
-        m.Items.Add(New ToolStripSeparator)
         m.Items.Add(Lang.T("Mashup: φωνή από ένα, μουσική από άλλο…", "Mashup: voice of one, music of another…"), Nothing, Sub() MakeMashup())
         ShowMenu(m, _tools)
     End Sub
@@ -1126,7 +1168,6 @@ Public Class MainForm
         Dim p = _song.Analysis.Parts(i)
         Dim a = CLng(p.Start * Pcm.Rate), b = CLng(Math.Min(p.Finish, _song.Seconds) * Pcm.Rate)
         If _engine.LoopOn AndAlso _engine.LoopStart = a AndAlso _engine.LoopEnd = b Then
-            StopPractice(False)
             _engine.LoopOn = False
         Else
             _engine.LoopStart = a
@@ -1368,6 +1409,8 @@ Public Class MainForm
 
     Private _recordFrom As Double
 
+    Private _recordShift As Double, _forKaraoke As Boolean, _takeMute As Boolean
+
     Private Sub ToggleRecording()
         If _recorder IsNot Nothing Then
             StopRecording(True)
@@ -1382,18 +1425,23 @@ Public Class MainForm
         _player.Pause()
         _engine.Speed = 1 : _speed.Value = 1
         _engine.LoopOn = False
-        _engine.RampUp = False
         _recordFrom = _engine.Position / Pcm.Rate
         Dim r As Recorder
         Try
             r = New Recorder()
         Catch ex As Exception
             Log.Write("Microphone", ex)
+            _noMic = True
             UpdateButtons()
             MsgDialog.Fail(Me, Lang.T("Δεν άνοιξε το μικρόφωνο", "The microphone could not be opened"), Lang.T("Έλεγξε ότι είναι συνδεδεμένο και ότι τα Windows επιτρέπουν το μικρόφωνο στις εφαρμογές (Ρυθμίσεις › Απόρρητο › Μικρόφωνο).", "Check that it is connected and that Windows lets apps use it (Settings › Privacy › Microphone).") & vbCrLf & vbCrLf & ex.Message)
             Return
         End Try
         _recorder = r
+        _noMic = False
+        _recordShift = _pitch.Value
+        _forKaraoke = _karaokeOn
+        _takeMute = _song.Mix.Mute(Stems.Recording)
+        If _forKaraoke Then _song.Mix.Mute(Stems.Recording) = True          ' the earlier take is not heard while singing
         Try
             _player.Play()
         Catch ex As Exception
@@ -1407,10 +1455,14 @@ Public Class MainForm
         If playing Then _recorder.Sync(t)
         Dim level = CInt(Math.Min(1, Math.Sqrt(_recorder.TakePeak())) * 12)
         Dim text = Lang.T("Γράφει ", "Recording ") & Fmt.Time(_recorder.Seconds) & "  " & New String("▮"c, level) & New String("▯"c, 12 - level)
-        If text <> _editState.Text Then _editState.Text = text
+        If text <> _editState.Text Then _editState.Text = text : If _karaokeOn Then _karaState.Text = text
     End Sub
 
     Private Async Sub StopRecording(keep As Boolean)
+        Await StopRecordingAsync(keep)
+    End Sub
+
+    Private Async Function StopRecordingAsync(keep As Boolean) As Task
         Dim r = _recorder
         If r Is Nothing Then Return
         _recorder = Nothing
@@ -1424,11 +1476,158 @@ Public Class MainForm
             r.Dispose()
         End Try
         _player?.Pause()
+        If _forKaraoke AndAlso _song IsNot Nothing Then _song.Mix.Mute(Stems.Recording) = _takeMute
         UpdateButtons()
         UpdateEditBar()
-        If x Is Nothing Then Return
-        Dim name = Lang.T("Ηχογράφηση", "Recording")
-        Await EditAsync(name, Sub(ct) _editor.AddRecording(x, x, at, name, ct), Nothing)
+        If x Is Nothing Then
+            If _closeAfterEdit Then BeginInvoke(Sub() Close())
+            Return
+        End If
+        Await KeepTakeAsync(x, at)
+    End Function
+
+    ''' <summary>Puts what was recorded into the song; after karaoke it also says how well it was sung.</summary>
+    Private Async Function KeepTakeAsync(x As Single(), at As Long) As Task
+        Dim name = Lang.T("Ηχογράφηση", "Recording"), shift = _recordShift, karaoke = _forKaraoke, song = _song
+        If karaoke AndAlso x.Length < 2 * Pcm.Rate Then
+            _karaState.Text = Lang.T("Πολύ σύντομο, δεν κρατήθηκε. Πάτησε «Ξεκίνα» για άλλη μία.", "Too short, it was not kept. Press Start for another go.")
+            SeekTo(0)
+            If _closeAfterEdit Then BeginInvoke(Sub() Close())
+            Return
+        End If
+        If karaoke Then _song.Mix.Mute(Stems.Recording) = False
+        ' the song was heard higher or lower, and playing it moves every track again: so the take is stored in the original key
+        Await EditAsync(name, Sub(ct)
+                                  Dim y = SongEditor.Shifted(x, -shift)
+                                  _editor.AddRecording(y, y, at, name, ct, karaoke)
+                              End Sub, Nothing)
+        If karaoke AndAlso song Is _song AndAlso _karaokeOn AndAlso Not IsDisposed Then Await ShowScoreAsync()
+    End Function
+
+    Private Async Sub DeleteRecording()
+        If _song Is Nothing OrElse _editing OrElse _recorder IsNot Nothing OrElse Not _song.Has(Stems.Recording) Then Return
+        Dim name = Lang.T("Διαγραφή ηχογράφησης", "Delete recording")
+        Await EditAsync(name, Sub(ct) _editor.RemoveTrack(Stems.Recording, name), Nothing)
+        If _karaokeOn Then _karaState.Text = Lang.T("Η ηχογράφηση διαγράφηκε. Με το βέλος πάνω (Ctrl+Z) γυρίζει.", "The recording was deleted. The arrow at the top (Ctrl+Z) brings it back.")
+    End Sub
+
+    ' ---------- karaoke ----------
+
+    Private _karaokeOn As Boolean, _singerMute As Boolean, _noMic As Boolean, _scoring As Boolean
+
+    ''' <summary>Opens the lyrics without the singer, at the start of the song, ready to sing. A second press closes it.</summary>
+    Private Sub ToggleKaraoke()
+        If _engine Is Nothing OrElse _editing Then Return
+        If _karaokeOn Then
+            ShowTab(0)
+            Return
+        End If
+        StopRecording(True)
+        If _editing Then Return
+        HideResult()
+        _karaokeOn = True
+        _noMic = False
+        _singerMute = _song.Mix.Mute(0)
+        _song.Mix.Mute(0) = True
+        _karaResult.Visible = False
+        _karaLyrics.Visible = True
+        ShowTab(4)
+        _mixer.Redraw()
+        If _song.Lyrics.Count = 0 AndAlso _lyricsJob Is Nothing Then MakeLyrics()
+        ReadyToSing()
+    End Sub
+
+    Private Sub LeaveKaraoke()
+        If Not _karaokeOn Then Return
+        _karaokeOn = False
+        If _song IsNot Nothing Then
+            _song.Mix.Mute(0) = _singerMute
+            SaveSong()
+        End If
+        _mixer.Redraw()
+        UpdateButtons()
+    End Sub
+
+    ''' <summary>The lyrics are there: back to the start, waiting for the user.</summary>
+    Private Sub ReadyToSing()
+        If Not _karaokeOn OrElse _recorder IsNot Nothing Then Return
+        _player.Pause()
+        SeekTo(0)
+        _karaState.Text = If(_lyricsJob IsNot Nothing, _lyricsState.Text, Lang.T("Πάτησε «Ξεκίνα» (ή Space) και τραγούδα. Φόρα ακουστικά, για να ακούει το μικρόφωνο μόνο εσένα.", "Press Start (or Space) and sing. Wear headphones, so that the microphone hears only you."))
+        UpdateButtons()
+    End Sub
+
+    Private Sub StartSinging()
+        If Not _karaokeOn OrElse _recorder IsNot Nothing OrElse _editing OrElse _lyricsJob IsNot Nothing Then Return
+        ' singing again starts from the beginning
+        If _karaResult.Visible OrElse _engine.Position >= _engine.Frames - 100 Then
+            _player.Pause()
+            SeekTo(0)
+        End If
+        _karaResult.Visible = False
+        _karaLyrics.Visible = True
+        ToggleRecording()
+        If _recorder Is Nothing Then _karaState.Text = Lang.T("Χωρίς μικρόφωνο. Με το Play μπορείς να τραγουδήσεις χωρίς ηχογράφηση.", "No microphone. With Play you can sing without recording.")
+    End Sub
+
+    Private Async Sub ShowScore()
+        Await ShowScoreAsync()
+    End Sub
+
+    Private Async Function ShowScoreAsync() As Task
+        If _song Is Nothing OrElse _editing OrElse _recorder IsNot Nothing OrElse _scoring OrElse Not _song.Has(Stems.Recording) Then Return
+        Dim song = _song, files = String.Join("|", song.Files), report As SingingReport = Nothing, failed = False
+        _player.Pause()
+        _scoring = True
+        _karaState.Text = Lang.T("Ακούω πώς τραγούδησες…", "Listening to how you sang…")
+        UpdateButtons()
+        Try
+            report = Await Task.Run(Function() Singing.Compare(song, CancellationToken.None))
+        Catch ex As Exception
+            Log.Write("Singing", ex)
+            failed = True
+        End Try
+        _scoring = False
+        If IsDisposed OrElse song IsNot _song OrElse Not _karaokeOn OrElse _recorder IsNot Nothing Then Return
+        UpdateButtons()
+        If String.Join("|", song.Files) <> files Then Return
+        SeekTo(0)
+        If report Is Nothing Then
+            _karaState.Text = If(failed, Lang.T("Η σύγκριση δεν έγινε. ", "The comparison did not work. "), Lang.T("Δεν βρέθηκε καθαρή φωνή στο τραγούδι για σύγκριση. ", "No clear voice was found in the song to compare with. ")) & Lang.T("Η ηχογράφησή σου κρατήθηκε.", "Your recording was kept.")
+            Return
+        End If
+        _karaResult.Open(report)
+        _karaLyrics.Visible = False
+        _karaResult.Visible = True
+        _karaState.Text = Lang.T("Η ηχογράφησή σου είναι και στον μίκτη, σαν δικό της κανάλι. Play για να την ακούσεις.", "Your recording is also in the mixer, as a track of its own. Press Play to hear it.")
+        UpdateButtons()
+    End Function
+
+    Private Sub UpdateKaraoke()
+        If _song Is Nothing Then Return
+        Dim take = _song.Has(Stems.Recording), singing_ = _recorder IsNot Nothing, busy = _editing OrElse _scoring OrElse singing_
+        _karaStart.Text = If(singing_, Lang.T("Τέλος", "Stop"), If(take, Lang.T("Ξανά", "Sing again"), Lang.T("Ξεκίνα", "Start")))
+        _karaStart.IconName = If(singing_, "stop", "recording")
+        _karaStart.Kind = If(singing_, Look.Danger, Look.Primary)
+        _karaStart.Enabled = singing_ OrElse Not (busy OrElse _lyricsJob IsNot Nothing)
+        _karaScore.Visible = take
+        _karaScore.Enabled = Not busy
+        _karaScore.Checked = _karaResult.Visible AndAlso _karaokeOn
+        _karaDelete.Visible = take
+        _karaDelete.Enabled = Not busy
+        _karaVideo.Enabled = Not busy AndAlso _song.Lyrics.Count > 0
+        _karaWords.Visible = _song.Lyrics.Count = 0 OrElse _lyricsJob IsNot Nothing
+        _karaWords.Enabled = Not busy
+        _karaWords.Text = _makeLyrics.Text
+        Dim x = Dip(20)
+        For Each b In {_karaStart, _karaScore, _karaVideo, _karaWords, _karaDelete}
+            If b IsNot _karaDelete Then b.Fit()
+            If b Is _karaScore OrElse b Is _karaDelete Then If Not take Then Continue For
+            If b Is _karaWords AndAlso _song.Lyrics.Count > 0 AndAlso _lyricsJob Is Nothing Then Continue For
+            b.Location = New Point(x, Dip(2))
+            x = b.Right + Dip(8)
+        Next
+        _karaStart.Invalidate()
     End Sub
 
     ' ---------- library ----------
@@ -1471,6 +1670,7 @@ Public Class MainForm
         _playView.Open(song, _engine)
         SetUpPlay()
         _lyrics.Open(song.Lyrics)
+        _karaLyrics.Open(song.Lyrics)
         _songPanel.Visible = True
         _empty.Visible = False
         _head.Invalidate()
@@ -1488,6 +1688,7 @@ Public Class MainForm
         StopChordSearch()
         StopRecording(False)
         HideResult()
+        If _karaokeOn Then ShowTab(0)
         If _saveTimer.Enabled Then _saveTimer.Stop() : SaveSong()
         _player?.Dispose()
         _player = Nothing
@@ -1523,6 +1724,7 @@ Public Class MainForm
         m.Items.Add(CleanName(False), Nothing, Sub() CleanVocals(False))
         m.Items.Add(CleanName(True), Nothing, Sub() CleanVocals(True))
         m.Items.Add(New ToolStripSeparator)
+        If song Is _song AndAlso song.Has(Stems.Recording) Then m.Items.Add(Lang.T("Διαγραφή της ηχογράφησης", "Delete the recording"), Nothing, Sub() DeleteRecording())
         m.Items.Add(Lang.T("Διαγραφή…", "Delete…"), Nothing, Sub() DeleteSong(song))
         Theme.StyleMenu(m)
         AddHandler m.Closed, Sub() BeginInvoke(Sub() m.Dispose())
@@ -1728,6 +1930,9 @@ Public Class MainForm
         Try
             If _player.Playing Then
                 _player.Pause()
+            ElseIf _karaokeOn AndAlso _karaLyrics.Visible AndAlso Not _noMic AndAlso _lyricsJob Is Nothing AndAlso Not _scoring Then
+                StartSinging()
+                Return
             Else
                 If _engine.Position >= _engine.Frames - 100 Then _engine.Position = 0
                 If _set.CountIn AndAlso _song.Analysis.Bpm > 0 Then _engine.CountIn(60 / _song.Analysis.Bpm / _engine.Speed)
@@ -1768,36 +1973,8 @@ Public Class MainForm
                 _engine.LoopStart = CLng(start * Pcm.Rate) : _engine.LoopEnd = CLng(Math.Min(_song.Seconds, start + 8) * Pcm.Rate)
             End If
         End If
-        If _engine.LoopOn Then StopPractice(False)       ' practising without the loop makes no sense
         _engine.LoopOn = Not _engine.LoopOn
         If _engine.LoopOn AndAlso (Position() * Pcm.Rate < _engine.LoopStart OrElse Position() * Pcm.Rate >= _engine.LoopEnd) Then SeekTo(_engine.LoopStart / Pcm.Rate)
-        UpdateButtons()
-        _mixer.Invalidate()
-    End Sub
-
-    Private Sub ToggleRamp()
-        If _engine Is Nothing Then Return
-        If _engine.RampUp Then
-            StopPractice(Not _loopBefore)
-            Return
-        End If
-        _speedBefore = _speed.Value
-        _loopBefore = _engine.LoopOn
-        If Not _engine.LoopOn Then ToggleLoop()
-        _engine.RampUp = True
-        If _engine.Speed > 0.99 Then _engine.Speed = 0.7 : _speed.Value = 0.7
-        UpdateButtons()
-    End Sub
-    Private _speedBefore As Double = 1
-    Private _loopBefore As Boolean
-
-    ''' <summary>Everything as it was before "Practice" was pressed.</summary>
-    Private Sub StopPractice(loopOff As Boolean)
-        If _engine Is Nothing OrElse Not _engine.RampUp Then Return
-        _engine.RampUp = False
-        _engine.Speed = _speedBefore
-        _speed.Value = _speedBefore
-        If loopOff Then _engine.LoopOn = False
         UpdateButtons()
         _mixer.Invalidate()
     End Sub
@@ -1806,13 +1983,6 @@ Public Class MainForm
         If _engine Is Nothing Then Return
         _engine.Metronome = Not _engine.Metronome
         UpdateButtons()
-    End Sub
-
-    Private Sub ToggleKaraoke()
-        If _engine Is Nothing Then Return
-        _engine.State.Mute(0) = Not _engine.State.Mute(0)
-        MixChanged()
-        _mixer.Redraw()
     End Sub
 
     Private Sub SetPitch()
@@ -1839,16 +2009,16 @@ Public Class MainForm
         _play.IconName = If(playing, "pause", "play")
         _play.Invalidate()
         _loop.Checked = _engine IsNot Nothing AndAlso _engine.LoopOn
-        _ramp.Checked = _engine IsNot Nothing AndAlso _engine.RampUp
         _click.Checked = _engine IsNot Nothing AndAlso _engine.Metronome
         _click.Enabled = _song IsNot Nothing AndAlso _song.Analysis.Beats.Count > 0
-        _karaoke.Checked = _engine IsNot Nothing AndAlso _engine.State.Mute(0)
+        _karaoke.Checked = _karaokeOn
         Dim has = _song IsNot Nothing AndAlso _song.Lyrics.Count > 0
         _editLyrics.Enabled = has AndAlso _lyricsJob Is Nothing
         _saveLrc.Enabled = has
         _makeLyrics.Text = If(_lyricsJob IsNot Nothing, Lang.T("Ακύρωση", "Cancel"), Lang.T("Δημιουργία στίχων", "Create lyrics"))
         _makeLyrics.IconName = If(_lyricsJob IsNot Nothing, "close", "vocals")
         _makeLyrics.Invalidate()
+        UpdateKaraoke()
     End Sub
 
     Private _lastSpeed As Double = 1
@@ -1861,11 +2031,12 @@ Public Class MainForm
             _mixer.Tick(t, playing)
         ElseIf _playPage.Visible Then
             _playView.Tick(t, _engine.Counting)
+        ElseIf _karaPage.Visible Then
+            If _karaResult.Visible Then _karaResult.Tick(t) Else _karaLyrics.Tick(t)
         Else
             _lyrics.Tick(t)
         End If
         If _recorder IsNot Nothing Then RecordingTick(t, playing)
-        If _engine.RampUp AndAlso Math.Abs(_engine.Speed - _speed.Value) > 0.001 Then _speed.Value = _engine.Speed
         If Math.Abs(_lastSpeed - _speed.Value) > 0.001 Then _lastSpeed = _speed.Value : _head.Invalidate()
         Dim c = _song.Analysis.Chords.FirstOrDefault(Function(x) t >= x.Start AndAlso t < x.Finish)
         Dim name = ""
@@ -1901,10 +2072,15 @@ Public Class MainForm
         If Not DownloadDialog.Ensure(Me, Lyrics.Needs(useGpu), Lang.T("Οι στίχοι γράφονται από το Whisper, που ακούει μόνο τη φωνή του τραγουδιού.", "Lyrics are written by Whisper, which listens only to the vocals of the song.")) Then Return
         _lyricsJob = New CancellationTokenSource
         _lyricsState.Text = Lang.T("Ακούω τη φωνή…", "Listening to the vocals…")
+        If _karaokeOn Then _karaState.Text = _lyricsState.Text
         UpdateButtons()
         Dim message = ""
         Try
-            Dim report As IProgress(Of Integer) = New Progress(Of Integer)(Sub(p) If _lyricsJob IsNot Nothing Then _lyricsState.Text = Lang.T("Γράφω τους στίχους… ", "Writing the lyrics… ") & p & "%")
+            Dim report As IProgress(Of Integer) = New Progress(Of Integer)(Sub(p)
+                                                                                If _lyricsJob Is Nothing Then Return
+                                                                                _lyricsState.Text = Lang.T("Γράφω τους στίχους… ", "Writing the lyrics… ") & p & "%"
+                                                                                If _karaokeOn Then _karaState.Text = _lyricsState.Text
+                                                                            End Sub)
             Dim lines = Await Task.Run(Function() Lyrics.TranscribeAsync(song.StemFiles()(0), _set.LyricsLanguage, useGpu, Sub(p) report.Report(p), _lyricsJob.Token))
             If lines.Count = 0 Then
                 message = Lang.T("Δεν βρέθηκαν λόγια.", "No words were found.")
@@ -1913,6 +2089,7 @@ Public Class MainForm
                     HideResult()
                     _editor.SetLyrics(lines, Lang.T("Στίχοι", "Lyrics"))
                     _lyrics.Open(lines)
+                    _karaLyrics.Open(lines)
                     UpdateUndo()
                 Else
                     song.Lyrics = lines
@@ -1934,6 +2111,8 @@ Public Class MainForm
         End If
         _lyricsState.Text = message
         UpdateButtons()
+        If song Is _song Then ReadyToSing()
+        If _karaokeOn AndAlso _song.Lyrics.Count = 0 Then _karaState.Text = message & " " & Lang.T("Μπορείς να τραγουδήσεις και χωρίς στίχους.", "You can sing without lyrics too.")
     End Sub
 
     Private Sub EditLyrics()
@@ -1946,6 +2125,7 @@ Public Class MainForm
         End Using
         UpdateUndo()
         _lyrics.Open(song.Lyrics)
+        _karaLyrics.Open(song.Lyrics)
         _lyricsState.Text = ""
         UpdateButtons()
     End Sub
@@ -1969,7 +2149,7 @@ Public Class MainForm
     Private Sub ShowExport(Optional kind As Integer = 0)
         If _song Is Nothing OrElse _editing OrElse _recorder IsNot Nothing Then Return
         If Not DownloadDialog.Ensure(Me, {"ffmpeg"}, Lang.T("Η εξαγωγή χρειάζεται το FFmpeg.", "Exporting needs FFmpeg.")) Then Return
-        Using d As New ExportDialog(_song, _engine.State, _speed.Value, _pitch.Value, _set, kind)
+        Using d As New ExportDialog(_song, _engine.State, _speed.Value, _pitch.Value, _set, kind, _karaokeOn AndAlso _song.Has(Stems.Recording))
             d.ShowDialog(Me)
         End Using
     End Sub
@@ -2365,17 +2545,63 @@ Public Class MainForm
         Return ok AndAlso String.Join("|", _song.Files) = files
     End Function
 
-    ''' <summary>Practice on and off must leave no trace.</summary>
-    Friend Function TestPractice() As Boolean
-        _engine.LoopOn = False
-        ToggleRamp()
-        Dim ok = _engine.LoopOn AndAlso Math.Abs(_engine.Speed - 0.7) < 0.001 AndAlso _ramp.Checked
-        ToggleRamp()
-        ok = ok AndAlso Not _engine.LoopOn AndAlso _engine.Speed = 1 AndAlso _speed.Value = 1 AndAlso Not _ramp.Checked
-        ToggleRamp()
-        ToggleLoop()
-        Return ok AndAlso Not _engine.LoopOn AndAlso Not _engine.RampUp AndAlso _engine.Speed = 1
+    ''' <summary>Karaoke from the button to the score, with the singer's own voice in place of a microphone.</summary>
+    Friend Async Function TestKaraoke() As Task(Of String)
+        ShowTab(0)
+        SeekTo(5)
+        Dim muted = _song.Mix.Mute(0), had = _song.Has(Stems.Recording), undo = _editor.UndoName, files = String.Join("|", _song.Files)
+        Dim words = _song.Lyrics
+        If words.Count = 0 Then _song.Lyrics = New List(Of LyricLine) From {LyricLine.FromText(1, 4, "one two three"), LyricLine.FromText(4, 8, "four five six")} : _karaLyrics.Open(_song.Lyrics)
+        _karaoke.PerformClick()
+        If Not _karaPage.Visible OrElse Not _song.Mix.Mute(0) OrElse Position() > 0.05 Then Return "karaoke did not open at the start without the singer"
+        If had <> _karaDelete.Visible Then Return "the delete button is wrong"
+        TestShot?.Invoke()
+        ' what a microphone would give, two semitones higher because the song was, a little late
+        Dim l() As Single = Nothing, r() As Single = Nothing
+        SongEditor.ReadPart(_song.TrackFile(StemKind.Vocals), 0, CInt(_song.Seconds * 44100), l, r)
+        Dim sung = Await Task.Run(Function() SongEditor.Shifted(l, 2))
+        _forKaraoke = True : _recordShift = 2
+        Await KeepTakeAsync(sung, 5000)
+        If Not _song.Has(Stems.Recording) Then Return "no recording track"
+        If _song.Mix.Mute(Stems.Recording) Then Return "the recording is muted"
+        TestShot?.Invoke()
+        Dim result = _karaResult.Visible, said = _karaState.Text
+        _undoBtn.PerformClick()
+        While _editing : Await Task.Delay(30) : End While
+        If String.Join("|", _song.Files) <> files Then Return "undo did not take the recording back"
+        _redoBtn.PerformClick()
+        While _editing : Await Task.Delay(30) : End While
+        ShowTab(0)
+        If _song.Mix.Mute(0) <> muted OrElse _karaPage.Visible Then Return "the singer did not come back"
+        TestShot?.Invoke()
+        DeleteRecording()
+        While _editing : Await Task.Delay(30) : End While
+        If _song.Has(Stems.Recording) OrElse _mixer.Rows().Contains(Stems.Recording) Then Return "the recording was not deleted"
+        While _editor.UndoName <> undo
+            _undoBtn.PerformClick()
+            Await Task.Delay(30)
+            While _editing : Await Task.Delay(30) : End While
+        End While
+        _song.Lyrics = words
+        Return If(result, Nothing, "no score: " & said)
     End Function
+
+    ''' <summary>The result page with invented values, because the voice of the test song only speaks.</summary>
+    Friend Sub TestScore()
+        ToggleKaraoke()
+        Dim n = CInt(_song.Seconds / Singing.Step_), rnd As New Random(3)
+        Dim singer(n - 1) As Double, mine(n - 1) As Double
+        For i = 0 To n - 1
+            Dim t = i * Singing.Step_, k = CInt(Math.Floor(t / 0.6))
+            singer(i) = If(t Mod 0.6 > 0.5 OrElse t Mod 7 > 5.6, Double.NaN, 57 + {0, 2, 4, 5, 7, 5, 4, 2}(k Mod 8) + 0.15 * Math.Sin(t * 30))
+            mine(i) = If(t Mod 0.6 > 0.46 OrElse t Mod 7 > 5.5, Double.NaN, singer(i) - 0.4 + If(k Mod 7 = 3, 1.8, 0) + 0.2 * Math.Sin(t * 9))
+        Next
+        _karaResult.Open(Singing.Compare(singer, mine, _song.Lyrics))
+        _karaLyrics.Visible = False
+        _karaResult.Visible = True
+        _karaResult.Tick(6)
+        UpdateButtons()
+    End Sub
 
     Friend Sub TestPlay()
         TogglePlay()

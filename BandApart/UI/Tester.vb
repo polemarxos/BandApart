@@ -219,7 +219,21 @@ Public Module Tester
                 While Not clean.IsCompleted AndAlso watch.Elapsed.TotalMinutes < 15 : Wait(100) : End While
                 Say(clean.IsCompletedSuccessfully AndAlso clean.Result, $"clean vocals from the menu, {watch.Elapsed.TotalSeconds:0} s")
             End If
-            Say(f.TestPractice(), "practice on and off leaves no trace")
+            Dim karaShots = 0
+            f.TestShot = Sub()
+                             karaShots += 1
+                             Shot(f, tag & "-23-karaoke-" & {"ready", "done", "mixer"}(Math.Min(2, karaShots - 1)))
+                         End Sub
+            Dim kara = f.TestKaraoke(), karaClock = Stopwatch.StartNew()
+            While Not kara.IsCompleted AndAlso karaClock.Elapsed.TotalSeconds < 120 : Wait(50) : End While
+            Dim karaWrong = If(kara.IsCompletedSuccessfully, kara.Result, If(kara.IsFaulted, kara.Exception.ToString(), "it did not finish"))
+            Say(karaWrong Is Nothing OrElse karaWrong.StartsWith("no score"), "karaoke: lyrics, recording, delete, undo: " & If(karaWrong, "works, with a score"))
+            f.TestScore()
+            Shot(f, tag & "-24-score")
+            Dim whole = f.Size
+            f.Size = f.MinimumSize
+            Shot(f, tag & "-24-score-small")
+            f.Size = whole
             f.TestSelect(0, 2, 0)
             f.TestShot = Sub() Shot(f, tag & "-14-chords")
             Dim chords = f.TestChords()

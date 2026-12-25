@@ -58,8 +58,6 @@ Public NotInheritable Class MixEngine
     Public Property LoopOn As Boolean
     Public Property LoopStart As Long
     Public Property LoopEnd As Long
-    ''' <summary>Each time the loop repeats the speed goes up a little, until it is normal.</summary>
-    Public Property RampUp As Boolean
     Public Property Metronome As Boolean
     ''' <summary>Beat positions in frames, ascending.</summary>
     Public Property Beats As Long() = Array.Empty(Of Long)()
@@ -192,7 +190,6 @@ Public NotInheritable Class MixEngine
                 If Not looping Then Exit While
                 _pos = LoopStart
                 _wrapped = True
-                If RampUp AndAlso _stretch.Speed < 0.999 Then _stretch.Speed = Math.Min(1, _stretch.Speed + 0.05)
             End If
         End While
         Return done

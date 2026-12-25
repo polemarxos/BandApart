@@ -15,7 +15,7 @@ Everything runs on your own computer: no account, no uploads, no subscription. B
 
 - **Separate** – drop MP3, FLAC, WAV, M4A, OGG or video files (or a whole folder) on the window.
 - **Mix** – volume, mute, solo and left/right for every instrument, with waveforms.
-- **Practise** – loop a part, slow it down without changing the pitch, change the key, play with a metronome. **Practice** loops a part slowly and makes it a little faster each time; a second click puts everything back.
+- **Practise** – loop a part, slow it down without changing the pitch, change the key, play with a metronome.
 - **Edit** – select a part of one instrument or of all, then cut, copy, paste, delete or silence it, with undo. Effects with preview: fades, volume, normalize, noise removal, equalizer, compressor, reverb, echo. The separated originals are always kept.
 - **Record** – sing or play along; the microphone goes to its own track, lined up with the song.
 - **See the music** – tempo, key and chords along the song. **Simple** shows major and minor; **Full** also 7, maj7, m7, sus, 6, add9, dim, aug, power chords and other bass notes (C/E). Click a chord to change it. Chords follow when you change the pitch.
@@ -24,7 +24,7 @@ Everything runs on your own computer: no account, no uploads, no subscription. B
 - **Find my key** – sing for ten seconds (or choose your kind of voice) and get the pitch in which you can sing the song.
 - **Split further** – lead and backing vocals, or the drums into kick, snare, toms and cymbals (**Tools** menu). Undo brings the whole track back.
 - **Mashup** – the voice of one song over the music of another, with speed and key matched.
-- **Karaoke** – one click removes the vocals. Lyrics are written from the vocals with their times; you can correct them and save them as LRC.
+- **Karaoke** – press **Karaoke**: the singer goes, the lyrics appear (they are written down from the vocals if there are none) and the song waits at the start. Press **Start** and sing; when you stop, **How well did I sing?** shows a score, every line, and your notes next to the singer's. An octave lower or higher counts as right. Your recording becomes a track in the mixer, and can go into the **karaoke video**. Everything happens on your computer.
 - **Export** – separate instruments, karaoke or your own mix, as MP3, FLAC or WAV, or a **karaoke video** (MP4) with the words coloured as they are sung.
 
 | Key | |

@@ -523,8 +523,36 @@ Public NotInheritable Class SongEditor
         Song.Files(Stems.Recording) = Path.GetFileName(target)
     End Sub
 
-    ''' <summary>Puts a recording at its place in the recording track; an earlier take in the same place is replaced.</summary>
-    Public Sub AddRecording(left() As Single, right() As Single, at As Long, name As String, ct As CancellationToken)
+    ''' <summary>The same sound higher or lower, just as long.</summary>
+    Public Shared Function Shifted(mono() As Single, semitones As Double) As Single()
+        If Math.Abs(semitones) < 0.001 Then Return mono
+        Dim at = 0
+        Dim st As New Stretcher(Function(buffer, frames)
+                                    Dim n = Math.Min(frames, mono.Length - at)
+                                    For i = 0 To n - 1 : buffer(i * 2) = mono(at + i) : buffer(i * 2 + 1) = mono(at + i) : Next
+                                    at += n
+                                    Return n
+                                End Function) With {.Semitones = semitones}
+        Dim res(mono.Length - 1) As Single, x(8191) As Single, done = 0
+        While done < res.Length
+            Dim n = st.Read(x, Math.Min(4096, res.Length - done))
+            If n = 0 Then Exit While
+            For i = 0 To n - 1 : res(done + i) = x(i * 2) : Next
+            done += n
+        End While
+        Return res
+    End Function
+
+    ''' <summary>Takes a whole track out of the song, such as the user's recording.</summary>
+    Public Sub RemoveTrack(track As Integer, name As String)
+        Commit(name, Sub() Song.Files(track) = "")
+    End Sub
+
+    ''' <summary>
+    ''' Puts a recording at its place in the recording track; an earlier take in the same place is replaced, or with fresh the
+    ''' whole earlier recording.
+    ''' </summary>
+    Public Sub AddRecording(left() As Single, right() As Single, at As Long, name As String, ct As CancellationToken, Optional fresh As Boolean = False)
         Dim cut = CInt(Math.Max(0, -at))
         If left.Length - cut < Pcm.Rate \ 10 Then Throw New InvalidOperationException(Lang.T("Η ηχογράφηση είναι πολύ σύντομη.", "The recording is too short."))
         Dim l = left.Skip(cut).ToArray(), r = right.Skip(cut).ToArray()
@@ -536,6 +564,7 @@ Public NotInheritable Class SongEditor
         Next
         Commit(name,
             Sub()
+                If fresh Then Song.Files(Stems.Recording) = ""
                 AddRecordingTrack()
                 Dim start = Math.Max(0, at)
                 Rebuild(Stems.Recording, start, start + l.Length, l, r, ct)

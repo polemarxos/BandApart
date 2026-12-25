@@ -61,6 +61,7 @@ Public Class MixerView
         None
         Mute
         Solo
+        Remove
         Volume
         Pan
         Wave
@@ -151,6 +152,7 @@ Public Class MixerView
     Public Event SeekTo As EventHandler(Of Double)
     Public Event LoopDrawn As EventHandler
     Public Event MixChanged As EventHandler
+    Public Event DeleteRecording As EventHandler
 
     Public Sub New()
         SetStyle(ControlStyles.UserPaint Or ControlStyles.AllPaintingInWmPaint Or ControlStyles.OptimizedDoubleBuffer Or ControlStyles.ResizeRedraw, True)
@@ -237,8 +239,14 @@ Public Class MixerView
     End Function
     Private Function VolumeRect(k As Integer) As Rectangle
         Dim l = Lane(k)
-        If OneLine(l) Then Return New Rectangle(Dip(124), l.Y + LineOne(l) + Dip(2), Dip(58), Dip(18))
+        If OneLine(l) Then Return New Rectangle(Dip(124), l.Y + LineOne(l) + Dip(2), Dip(If(k = Stems.Recording, 32, 58)), Dip(18))
         Return New Rectangle(Dip(46), l.Y + LineOne(l) + Dip(25), Dip(126), Dip(18))
+    End Function
+    ''' <summary>The small bin next to the name of the user's recording.</summary>
+    Private Function RemoveRect(k As Integer) As Rectangle
+        If k <> Stems.Recording Then Return Rectangle.Empty
+        Dim r = MuteRect(k)
+        Return New Rectangle(r.X - Dip(28), r.Y, Dip(22), r.Height)
     End Function
     Private Function PanRect(k As Integer) As Rectangle
         Dim r = VolumeRect(k)
@@ -410,9 +418,10 @@ Public Class MixerView
             Dim y1 = l.Y + LineOne(l)
             Theme.Fill(g, New Rectangle(Dip(8), l.Y + Dip(6), Dip(4), l.Height - Dip(12)), Dip(2), If(audible, col, Theme.Hover))
             Icons.Draw(g, Stems.Ids(k), New Rectangle(Dip(18), y1, Dip(22), Dip(22)), If(audible, col, Theme.Dim_))
-            Theme.Text(g, _song.TrackName(k), Theme.F(If(OneLine(l), 8.5F, 10), True), New Rectangle(Dip(46), y1, If(OneLine(l), Dip(74), hw - Dip(126)), Dip(22)), If(audible, Theme.Ink, Theme.Dim_), LeftText)
+            Theme.Text(g, _song.TrackName(k), Theme.F(If(OneLine(l), 8.5F, 10), True), New Rectangle(Dip(46), y1, If(OneLine(l), Dip(74), hw - Dip(If(k = Stems.Recording, 150, 126))), Dip(22)), If(audible, Theme.Ink, Theme.Dim_), LeftText)
             Toggle(g, MuteRect(k), "M", st.Mute(k), Theme.Danger, _hotLane = k AndAlso _hotPart = Part.Mute)
             Toggle(g, SoloRect(k), "S", st.Solo(k), If(Theme.Dark, Color.FromArgb(255, 200, 60), Color.FromArgb(200, 130, 0)), _hotLane = k AndAlso _hotPart = Part.Solo)
+            If k = Stems.Recording Then Icons.Draw(g, "trash", Rectangle.Inflate(RemoveRect(k), -Dip(2), -Dip(2)), If(_hotLane = k AndAlso _hotPart = Part.Remove, Theme.Danger, Theme.Dim_))
             ' volume, with the current level inside
             Dim v = VolumeRect(k)
             Dim bar = New Rectangle(v.X, v.Y + v.Height \ 2 - Dip(3), v.Width, Dip(6))
@@ -465,6 +474,7 @@ Public Class MixerView
             laneNo = k
             If MuteRect(k).Contains(p) Then Return Part.Mute
             If SoloRect(k).Contains(p) Then Return Part.Solo
+            If RemoveRect(k).Contains(p) Then Return Part.Remove
             If Rectangle.Inflate(VolumeRect(k), Dip(6), Dip(2)).Contains(p) Then Return Part.Volume
             If Not PanRect(k).IsEmpty AndAlso Rectangle.Inflate(PanRect(k), Dip(4), Dip(2)).Contains(p) Then Return Part.Pan
             Return If(p.X >= HeadWidth(), Part.Wave, Part.None)
@@ -479,6 +489,7 @@ Public Class MixerView
             Case Part.Chord : Return Lang.T("Κλικ για αλλαγή της συγχορδίας", "Click to change the chord") & If(_editing, Lang.T(" (δεξί κλικ)", " (right-click)"), "")
             Case Part.Mute : Return Lang.T("Σίγαση", "Mute") & $" ({_rows.IndexOf(k) + 1})"
             Case Part.Solo : Return Lang.T("Μόνο αυτό", "Solo") & $" (Shift+{_rows.IndexOf(k) + 1})"
+            Case Part.Remove : Return Lang.T("Διαγραφή της ηχογράφησης", "Delete the recording")
             Case Part.Volume : Return Lang.T("Ένταση: ", "Volume: ") & CInt(_engine.State.Volume(k) * 100) & "%"
             Case Part.Pan
                 Dim v = CInt(_engine.State.Pan(k) * 100)
@@ -629,6 +640,8 @@ Public Class MixerView
             Case Part.Solo
                 st.Solo(k) = Not st.Solo(k)
                 Changed_()
+            Case Part.Remove
+                RaiseEvent DeleteRecording(Me, EventArgs.Empty)
             Case Part.Volume, Part.Pan
                 If e.Clicks = 2 Then
                     If hit = Part.Volume Then st.Volume(k) = 1 Else st.Pan(k) = 0

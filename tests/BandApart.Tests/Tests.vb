@@ -218,13 +218,12 @@ Public Class CoreTests
             Dim b(8819) As Single
             For i = 1 To 20 : e.Read(b, 4410) : Next    ' 2 s heard = 1 s of the song
             Assert.InRange(e.Position / 44100.0, 0.93, 1.07)
-            e.LoopStart = 44100 : e.LoopEnd = 66150 : e.LoopOn = True : e.RampUp = True
+            e.LoopStart = 44100 : e.LoopEnd = 66150 : e.LoopOn = True
             e.Position = 44100
             For i = 1 To 200
                 e.Read(b, 4410)
                 Assert.InRange(e.Position, 44100L - 4000, 66150L)
             Next
-            Assert.InRange(e.Speed, 0.6, 1.0)
         End Using
     End Sub
 
@@ -966,5 +965,77 @@ Public Class EditorTests
         Finally
             Directory.Delete(folder, True)
         End Try
+    End Sub
+
+    ''' <summary>A melody with a little vibrato, as pitches or as sound.</summary>
+    Private Shared Function Melody(notes As Integer(), Optional move As Double = 0, Optional late As Double = 0) As Single()
+        Dim x(CInt((notes.Length * 0.5 + 0.5) * 44100) - 1) As Single, phase = 0.0
+        For i = 0 To x.Length - 1
+            Dim t = i / 44100 - late, k = CInt(Math.Floor(t / 0.5))
+            If t < 0 OrElse k >= notes.Length OrElse t - k * 0.5 > 0.42 Then Continue For
+            phase += 440 * Math.Pow(2, (notes(k) + move - 69 + 0.15 * Math.Sin(t * 34)) / 12) / 44100
+            Dim p = phase * 2 * Math.PI
+            x(i) = CSng(0.25 * Math.Sin(p) + 0.1 * Math.Sin(2 * p) + 0.05 * Math.Sin(3 * p))
+        Next
+        Return x
+    End Function
+
+    <Fact> Public Sub Singing_ScoresAreFair()
+        Dim notes = {57, 59, 60, 62, 64, 62, 60, 59, 57, 64, 65, 64, 62, 60, 59, 57}
+        Dim follow = Function(x As Single()) Voice.FollowPitch(x, CancellationToken.None)
+        Dim words As New List(Of LyricLine) From {LyricLine.FromText(0, 4, "first line"), LyricLine.FromText(4, 8, "second line"), LyricLine.FromText(20, 22, "later")}
+        Dim singer = follow(Melody(notes))
+        Dim right = Singing.Compare(singer, follow(Melody(notes, -12, 0.18)), words)          ' an octave lower, late microphone
+        Assert.InRange(right.Score, 93, 100)
+        Assert.Equal(-1, right.Lines(2).Score)
+        Dim flat = Singing.Compare(singer, follow(Melody(notes, -0.6)), words)
+        Assert.InRange(flat.Leaning, -0.75, -0.45)
+        Assert.InRange(flat.Score, 80, 100)
+        ' something else altogether
+        Dim wrong = Singing.Compare(singer, follow(Melody({63, 54, 66, 57, 69, 56, 66, 54, 62, 70, 58, 68, 56, 66, 54, 63})), words)
+        Assert.InRange(wrong.Score, 0, 35)
+        ' only the first half
+        Dim half = Singing.Compare(singer, follow(Melody(notes.Take(8).ToArray())), words)
+        Assert.InRange(half.Score, 40, 72)
+        Assert.True(half.Lines(0).Score > 90 AndAlso half.Lines(1).Score < 20)
+        ' silence
+        Assert.Equal(0, Singing.Compare(singer, New Double(singer.Length - 1) {}.Select(Function(v) Double.NaN).ToArray(), words).Score)
+        Assert.Null(Singing.Compare(New Double(200) {}.Select(Function(v) Double.NaN).ToArray(), singer, words))
+    End Sub
+
+    <Fact> Public Sub Recording_ShiftFreshAndRemove()
+        Dim x = Melody({57, 59, 60, 62, 64, 62, 60, 59})
+        Dim up = SongEditor.Shifted(x, 3)
+        Assert.Equal(x.Length, up.Length)
+        Dim a = Voice.FollowPitch(x, CancellationToken.None), b = Voice.FollowPitch(up, CancellationToken.None)
+        Dim both = Enumerable.Range(0, a.Length).Where(Function(i) Not Double.IsNaN(a(i)) AndAlso Not Double.IsNaN(b(i))).Select(Function(i) b(i) - a(i)).OrderBy(Function(v) v).ToList()
+        Assert.True(both.Count > a.Length * 0.5)
+        Assert.InRange(both(both.Count \ 2), 2.9, 3.1)
+        Dim folder = Path.Combine(Path.GetTempPath(), "ba-" & Guid.NewGuid().ToString("N"))
+        Directory.CreateDirectory(folder)
+        Try
+            Dim song As New Song With {.Folder = folder, .Seconds = 6}
+            For k = 0 To Stems.Count - 1
+                song.Files(k) = Stems.Ids(k) & ".pcm"
+                File.WriteAllBytes(Path.Combine(folder, song.Files(k)), New Byte(6 * 44100 * 4 - 1) {})
+            Next
+            PcmWriterHelp(Path.Combine(folder, song.Files(0)), Melody({57, 59, 60, 62, 64, 62, 60, 59}))
+            Dim e As New SongEditor(song)
+            e.AddRecording(x, x, 0, "r", CancellationToken.None)
+            Assert.InRange(Singing.Compare(song, CancellationToken.None).Score, 93, 100)
+            ' a new, shorter karaoke take: nothing is left of the old one
+            Dim small = x.Take(44100).ToArray()
+            e.AddRecording(small, small, 0, "r", CancellationToken.None, True)
+            Assert.Equal(44100L * 4, New FileInfo(song.TrackFile(Stems.Recording)).Length)
+            e.RemoveTrack(Stems.Recording, "x")
+            Assert.False(song.Has(Stems.Recording))
+            e.Undo() : Assert.True(song.Has(Stems.Recording) AndAlso File.Exists(song.TrackFile(Stems.Recording)))
+        Finally
+            Directory.Delete(folder, True)
+        End Try
+    End Sub
+
+    Private Shared Sub PcmWriterHelp(file As String, x As Single())
+        Using f As New FileStream(file, FileMode.Create) : PcmWriter.WriteTo(f, x, x, 0, x.Length) : End Using
     End Sub
 End Class

@@ -320,7 +320,7 @@ Public Class ExportDialog
     Private _kind As Integer
     Private _closeAfter As Boolean
 
-    Public Sub New(song As Song, state As MixState, speed As Double, semitones As Double, settings As AppSettings, Optional kind As Integer = 0)
+    Public Sub New(song As Song, state As MixState, speed As Double, semitones As Double, settings As AppSettings, Optional kind As Integer = 0, Optional mine As Boolean = False)
         MyBase.New(Lang.T("Εξαγωγή", "Export"), 660, 478)
         _rows = song.Rows()
         _stems = New Btn(_rows.Count - 1) {}
@@ -361,7 +361,8 @@ Public Class ExportDialog
         _sizeLabel = AddLabel(Lang.T("Εικόνα", "Picture"), 24, 169, 90, 24, False, 9.5F, True)
         _voiceLabel = AddLabel(Lang.T("Φωνή", "Vocals"), 24, 215, 90, 24, False, 9.5F, True)
         _voice.Add("none", Lang.T("Χωρίς φωνή", "None")) : _voice.Add("quiet", Lang.T("Σιγανή, για οδηγός", "Quiet, as a guide")) : _voice.Add("full", Lang.T("Κανονική", "Normal"))
-        _voice.Value = "none"
+        If song.Has(Stems.Recording) Then _voice.Add("mine", Lang.T("Η δική μου ηχογράφηση", "My own recording"))
+        _voice.Value = If(mine, "mine", "none")
         _voice.Bounds = New Rectangle(Dip(120), Dip(208), Dip(240), Dip(36))
         Body.Controls.Add(_size)
         Body.Controls.Add(_voice)
@@ -371,6 +372,7 @@ Public Class ExportDialog
         _tempo.Fit()
         _tempo.Location = New Point(Dip(120), Dip(342))
         _tempo.Visible = changed
+        _tempo.Checked = changed AndAlso mine          ' the way it was sung
         AddHandler _tempo.Click, Sub() _tempo.Checked = Not _tempo.Checked
         Body.Controls.Add(_tempo)
         AddLabel(Lang.T("Φάκελος", "Folder"), 24, 305, 90, 24, False, 9.5F, True)
@@ -441,8 +443,9 @@ Public Class ExportDialog
             jobs.Add(Tuple.Create(base & " (" & Lang.T("καραόκε", "karaoke") & ")", m, _song.Title & " (" & Lang.T("καραόκε", "karaoke") & ")"))
         ElseIf _kind = 3 Then
             Dim m As New MixState
-            m.Volume(0) = If(_voice.Value = "none", 0F, If(_voice.Value = "quiet", 0.2F, 1.0F))
-            m.Mute(Stems.Recording) = True
+            m.Volume(0) = If(_voice.Value = "none", 0F, If(_voice.Value = "quiet", 0.2F, If(_voice.Value = "mine", 0F, 1.0F)))
+            m.Mute(Stems.Recording) = _voice.Value <> "mine"
+            m.Volume(Stems.Recording) = Math.Max(0.2F, _state.Volume(Stems.Recording))
             jobs.Add(Tuple.Create(base & " (" & Lang.T("βίντεο καραόκε", "karaoke video") & ")", m, _song.Title & " (" & Lang.T("καραόκε", "karaoke") & ")"))
             fmtName = "mp4"
         Else
