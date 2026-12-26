@@ -130,6 +130,18 @@ Public Class Choice
         _names.Add(name)
     End Sub
 
+    Public ReadOnly Property Count As Integer
+        Get
+            Return _keys.Count
+        End Get
+    End Property
+    Public Function KeyAt(i As Integer) As String
+        Return _keys(i)
+    End Function
+    Public Function NameAt(i As Integer) As String
+        Return _names(i)
+    End Function
+
     Public Sub Clear()
         _keys.Clear()
         _names.Clear()

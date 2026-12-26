@@ -3,7 +3,7 @@
 <h1 align="center">BandApart</h1>
 
 <p align="center"><b>Splits any song into vocals, drums, bass, guitar, piano and the rest.</b><br>
-Writes down the lyrics, turns it into karaoke and marks your singing. For Windows 10/11 (64-bit), in Greek and English.</p>
+Writes down the lyrics and the notes, turns it into karaoke and marks your singing. For Windows 10/11 (64-bit), in Greek and English.</p>
 
 <p align="center">
 <a href="https://github.com/polemarxos/BandApart/releases/latest"><b>Download</b></a> ·
@@ -37,6 +37,19 @@ Everything runs on your own computer: no account, no uploads, no subscription. B
 **Karaoke video** saves an MP4 with the lyrics, without the singer or with your own voice. It also plays on a TV.
 
 Is the song too high or too low? **My key** on the **Play** tab listens to you for ten seconds and suggests the pitch that suits your voice.
+
+## Sheet music and MIDI
+
+![The notes of the piano as sheet music](docs/screenshots/7-notes.png)
+
+On the **Play** tab press **Notes** and choose an instrument. BandApart listens to its track and writes down what it plays.
+
+- **Sheet music** with key, bars and chord names; the vocals also with the lyrics. Print it or save it as PDF.
+- **MIDI** for one instrument, or for all of them in one file, for any music program.
+- **MusicXML**, to correct the score in [MuseScore](https://musescore.org) or another notation program.
+- **Listen to the notes** plays only what was found, so that you hear what is wrong.
+
+Expect to correct some of it. Bass and drums come out best, then piano. Notes can be missing from full guitar chords. *Other* has many mistakes, because several instruments play there together. The score is always in 4/4 and has no triplets.
 
 ## More pictures
 
@@ -85,8 +98,9 @@ At the first song BandApart downloads a separation model (272–676 MB) that sui
 **Export**
 - Separate instruments, the song without the singer, or your own mix, as MP3, FLAC or WAV.
 - Karaoke video as MP4, and the lyrics as LRC.
+- The notes as PDF, MIDI or MusicXML.
 
-Chords, parts, lyrics and scores are found by the computer, so they are sometimes wrong. Chords, parts and lyrics can be corrected.
+Chords, parts, notes, lyrics and scores are found by the computer, so they are sometimes wrong. Chords, parts and lyrics can be corrected.
 
 ## Keys
 
@@ -136,6 +150,10 @@ BandApart is MIT. It downloads these from their own pages and checks each file's
 - MDX23C DrumSep by aufr33 and jarredou: **no licence is stated for the trained weights**, so use them privately
 - BS-RoFormer SW, and Kim Vocal 2 from [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui): **the trained weights were published without a stated licence**. They are not part of BandApart. Use them privately; Demucs, which you can choose in the settings, is MIT.
 
-It also contains [NAudio](https://github.com/naudio/NAudio) (MIT).
+It also contains (licence texts in [LICENCES.txt](LICENCES.txt)):
+
+- [NAudio](https://github.com/naudio/NAudio) (MIT)
+- [Basic Pitch](https://github.com/spotify/basic-pitch) by Spotify (Apache 2.0), the small network that hears the notes
+- Outlines of music symbols from the font [Bravura](https://github.com/steinbergmedia/bravura) by Steinberg (SIL Open Font License 1.1)
 
 Separate only music you have the right to use.

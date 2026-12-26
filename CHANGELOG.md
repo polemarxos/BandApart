@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0
+
+- Notes: BandApart writes down what an instrument plays or a singer sings, as sheet music and as MIDI. Open the **Play** tab and press **Notes**.
+  - Sheet music with key, bars, chord names and, for the vocals, the lyrics under the notes. Piano gets two staves, drums their own signs.
+  - Print it, save it as PDF, or as MusicXML to correct it in MuseScore.
+  - MIDI for one instrument, or for all of them in one file.
+  - Listen to the notes to check them, and choose between only the clear notes and the faint ones too.
+
 ## 1.0.0
 
 First version.

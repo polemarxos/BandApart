@@ -20,5 +20,7 @@
     <Compile Include="..\..\BandApart\Core\*.vb" LinkBase="Core" />
     <Compile Include="..\..\BandApart\UI\Player.vb" LinkBase="UI" />
     <EmbeddedResource Include="..\..\BandApart\Assets\vocals-big.onnx" LogicalName="vocals-big.onnx" />
+    <EmbeddedResource Include="..\..\BandApart\Assets\notes.onnx" LogicalName="notes.onnx" />
+    <EmbeddedResource Include="..\..\BandApart\Assets\glyphs.txt" LogicalName="glyphs.txt" />
   </ItemGroup>
 </Project>

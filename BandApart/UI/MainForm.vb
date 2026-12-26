@@ -26,7 +26,7 @@ Public Class MainForm
     Private ReadOnly _karaPage As New Panel, _karaBar As New Panel, _karaLyrics As New LyricsView, _karaResult As New SingingView, _karaState As New Label
     Private ReadOnly _karaStart As Btn, _karaScore As Btn, _karaVideo As Btn, _karaWords As Btn, _karaDelete As Btn
     Private ReadOnly _playPage As New Panel, _playBar As New Panel, _playView As New PlayView
-    Private ReadOnly _instrument As New Choice, _capo As New Choice, _countBtn As Btn, _keyBtn As Btn, _sheetBtn As Btn
+    Private ReadOnly _instrument As New Choice, _capo As New Choice, _countBtn As Btn, _keyBtn As Btn, _sheetBtn As Btn, _notesBtn As Btn
     Private ReadOnly _mixer As New MixerView, _lyricsPage As New Panel, _lyricsBar As New Panel, _lyrics As New LyricsView
     Private ReadOnly _makeLyrics As Btn, _lyricsLang As New Choice, _editLyrics As Btn, _saveLrc As Btn, _lyricsState As New Label
     ' editing
@@ -199,8 +199,9 @@ Public Class MainForm
         _countBtn = New Btn("1-2-3-4", "count") With {.Checked = settings.CountIn}
         _keyBtn = New Btn(Lang.T("Ο τόνος μου", "My key"), "vocals")
         _sheetBtn = New Btn(Lang.T("Φύλλο συγχορδιών", "Chord sheet"), "sheet")
+        _notesBtn = New Btn(Lang.T("Νότες", "Notes"), "notes")
         x = Dip(20)
-        For Each b In New Btn() {_instrument, _capo, _countBtn, _keyBtn, _sheetBtn}
+        For Each b In New Btn() {_instrument, _capo, _countBtn, _keyBtn, _sheetBtn, _notesBtn}
             b.TabStop = False
             b.Location = New Point(x, Dip(2))
             _playBar.Controls.Add(b)
@@ -348,6 +349,19 @@ Public Class MainForm
                                     End Sub
         AddHandler _keyBtn.Click, Sub() FindMyKey()
         AddHandler _sheetBtn.Click, Sub() ShowSheet()
+        AddHandler _notesBtn.Click, Sub() ShowNotes()
+        AddHandler _playBar.Resize, Sub()
+                                        ' in a narrow window two buttons show only their icons
+                                        Dim wide = _playBar.Width >= Dip(860), at = _countBtn.Right + Dip(8)
+                                        _keyBtn.Text = If(wide, Lang.T("Ο τόνος μου", "My key"), "")
+                                        _sheetBtn.Text = If(wide, Lang.T("Φύλλο συγχορδιών", "Chord sheet"), "")
+                                        For Each b In {_keyBtn, _sheetBtn, _notesBtn}
+                                            b.Fit()
+                                            If b.Text = "" Then b.Width = Dip(40)
+                                            b.Location = New Point(at, b.Top)
+                                            at = b.Right + Dip(8)
+                                        Next
+                                    End Sub
         AddHandler _playView.SeekTo, Sub(s, t) SeekTo(t)
         AddHandler _playView.LoopPart, Sub(s, i) LoopPart(i)
         AddHandler _playView.PartMenu, Sub(s, i) PartMenu(i)
@@ -416,7 +430,7 @@ Public Class MainForm
                          (_cutBtn, Lang.T("Αποκοπή (Ctrl+X)", "Cut (Ctrl+X)")), (_copyBtn, Lang.T("Αντιγραφή (Ctrl+C)", "Copy (Ctrl+C)")), (_pasteBtn, Lang.T("Επικόλληση εκεί που έκανες κλικ (Ctrl+V)" & vbCrLf & "Από πάνω, χωρίς να μετακινηθεί τίποτα: Ctrl+Shift+V", "Paste where you clicked (Ctrl+V)" & vbCrLf & "Paste over, nothing moves: Ctrl+Shift+V")),
                          (_deleteBtn, Lang.T("Διαγραφή (Delete): ό,τι ακολουθεί έρχεται μπροστά", "Delete (Del): what follows moves forward")), (_silenceBtn, Lang.T("Σίγαση του κομματιού: τίποτα δεν μετακινείται", "Silence the part: nothing moves")),
                          (_recBtn, Lang.T("Γράφει από το μικρόφωνο σε δικό του κανάλι, ενώ παίζει το τραγούδι (R)", "Records the microphone to its own track while the song plays (R)")),
-                         (_countBtn, Lang.T("Τέσσερα χτυπήματα πριν ξεκινήσει το τραγούδι", "Four clicks before the song starts")), (_keyBtn, Lang.T("Βρες τον τόνο που ταιριάζει στη φωνή σου", "Find the pitch that suits your voice")),
+                         (_countBtn, Lang.T("Τέσσερα χτυπήματα πριν ξεκινήσει το τραγούδι", "Four clicks before the song starts")), (_keyBtn, Lang.T("Βρες τον τόνο που ταιριάζει στη φωνή σου", "Find the pitch that suits your voice")), (_sheetBtn, Lang.T("Φύλλο συγχορδιών: οι στίχοι με τις συγχορδίες", "Chord sheet: the lyrics with the chords")), (_notesBtn, Lang.T("Οι νότες κάθε οργάνου: παρτιτούρα και αρχείο MIDI", "The notes of every instrument: sheet music and a MIDI file")),
                          (_capo, Lang.T("Το καπό κάνει τις δύσκολες συγχορδίες εύκολες", "A capo turns hard chords into easy ones")), (_tools, Lang.T("Εργαλεία: διαχωρισμοί, καθαρισμός φωνής, mashup", "Tools: splits, cleaning the vocals, mashup")), (_export, Lang.T("Εξαγωγή σε αρχείο", "Export to a file")),
                          (_settings, Lang.T("Ρυθμίσεις", "Settings")), (_speed, Lang.T("Διπλό κλικ: κανονική ταχύτητα", "Double-click: normal speed")), (_pitch, Lang.T("Ημιτόνια. Διπλό κλικ: αρχικός τόνος", "Semitones. Double-click: original pitch"))}
             _tips.SetToolTip(tip.Item1, tip.Item2)
@@ -1233,6 +1247,30 @@ Public Class MainForm
         If _song.Analysis.Bpm > 0 Then info.Add(CInt(_song.Analysis.Bpm) & " BPM")
         If _capoNow > 0 Then info.Add(Lang.T("Καπό στο ", "Capo ") & _capoNow)
         Return String.Join("  ·  ", info)
+    End Function
+
+    ''' <summary>Sheet music and MIDI of one instrument.</summary>
+    Private Sub ShowNotes()
+        If _song Is Nothing OrElse _editing OrElse _recorder IsNot Nothing Then Return
+        If Not DownloadDialog.Ensure(Me, {"onnxruntime", "directml"}, Lang.T("Χρειάζεται για να βρεθούν οι νότες.", "It is needed to find the notes.")) Then Return
+        ' the licences of what is built in lie next to the other tools
+        Try
+            Using s = GetType(MainForm).Assembly.GetManifestResourceStream("licences.txt"), f = File.Create(Path.Combine(Paths.Tools, "licences.txt")) : s.CopyTo(f) : End Using
+        Catch ex As IOException
+        Catch ex As UnauthorizedAccessException
+        End Try
+        _player.Pause()
+        UpdateButtons()
+        Using d = NotesWindow()
+            d.ShowDialog(Me)
+        End Using
+    End Sub
+
+    Friend Function NotesWindow() As NotesDialog
+        Dim key = Analyzer.Transpose(_song.Analysis.Key, CInt(_pitch.Value)), info As New List(Of String)
+        If key <> "" Then info.Add(Lang.T("Τονικότητα ", "Key ") & Analyzer.Spell(key, key))
+        If _song.Analysis.Bpm > 0 Then info.Add(CInt(_song.Analysis.Bpm) & " BPM")
+        Return New NotesDialog(_song, String.Join("  ·  ", info), CInt(_pitch.Value), Position(), If(_instrument.Value = "piano", StemKind.Piano, StemKind.Guitar))
     End Function
 
     Private Sub ShowSheet()

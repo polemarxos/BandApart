@@ -1038,4 +1038,190 @@ Public Class EditorTests
     Private Shared Sub PcmWriterHelp(file As String, x As Single())
         Using f As New FileStream(file, FileMode.Create) : PcmWriter.WriteTo(f, x, x, 0, x.Length) : End Using
     End Sub
+
+    ' ---------- notes ----------
+
+    Private Shared Function NoteSong() As Song
+        Dim song As New Song With {.Title = "T", .Seconds = 20}
+        song.Analysis = New SongAnalysis With {.Bpm = 120, .Key = "Bb", .Beats = Enumerable.Range(0, 38).Select(Function(i) 0.7 + i * 0.5).ToList()}
+        ' the first bar begins on the third beat
+        For i = 0 To 7 : song.Analysis.Chords.Add(New ChordSpan With {.Start = 1.7 + i * 2, .Finish = 3.7 + i * 2, .Name = If(i Mod 2 = 0, "Bb", "Eb")}) : Next
+        Return song
+    End Function
+
+    <Fact> Public Sub Score_BarsAreFullAndNotesOnTheirPlace()
+        Dim song = NoteSong(), rnd As New Random(4)
+        Dim notes As New List(Of NoteEvent)
+        For i = 0 To 60
+            Dim at = 1.7 + rnd.Next(0, 120) * 0.125
+            notes.Add(New NoteEvent With {.Start = at + rnd.NextDouble() * 0.04 - 0.02, .Finish = at + 0.1 + rnd.NextDouble() * 1.5, .Pitch = rnd.Next(40, 85)})
+        Next
+        notes.Add(New NoteEvent With {.Start = 1.7, .Finish = 2.2, .Pitch = 70})
+        For Each track In {0, 1, 2, 3, 4, 5}
+            For Each finest In {1, 2}
+                Dim s = ScoreMaker.Build(song, track, If(track = 1, notes.Select(Function(n) New NoteEvent With {.Start = n.Start, .Finish = n.Finish, .Pitch = {36, 38, 42, 45}(n.Pitch Mod 4)}).ToList(), notes), finest, 0, True)
+                For Each b In s.Staves.SelectMany(Function(q) q.Bars)
+                    Dim at = 0
+                    For Each c In b
+                        Assert.Equal(at, c.Start)
+                        Assert.Contains(c.Length, If(c.IsRest, {1, 2, 4, 8, 16}, {1, 2, 3, 4, 6, 8, 12, 16}))
+                        at += c.Length
+                    Next
+                    Assert.Equal(16, at)
+                Next
+                ' a tie always has two ends
+                For Each st In s.Staves
+                    Dim cells = st.Bars.SelectMany(Function(q) q).ToList()
+                    For i = 0 To cells.Count - 1
+                        If cells(i).TieOut Then Assert.True(cells(i + 1).TieIn AndAlso cells(i + 1).Pitches.SequenceEqual(cells(i).Pitches))
+                    Next
+                Next
+                Assert.Equal(-2, If(track = 1, -2, s.Fifths))
+                Assert.Contains(s.Chords, Function(c) c.Slot = 0 AndAlso c.Name = "Bb")
+                If track <> 1 Then Assert.Contains(s.Staves(0).Bars(0)(0).Pitches, Function(p) p = 70)
+                Dim pages = Engraver.Pages(s, 1654, 2339)
+                For Each q In pages.SelectMany(Function(p) p)
+                    For i = 0 To q.P.Length - 1 : Assert.InRange(q.P(i), 0, If(i Mod 2 = 0, 1654, 2339)) : Next
+                Next
+            Next
+        Next
+    End Sub
+
+    <Fact> Public Sub Score_SpellsNotesInTheirKey()
+        Dim name = Function(pitch As Integer, fifths As Integer, minor As Boolean) As String
+                       Dim w = ScoreMaker.Spell(pitch, fifths, minor)
+                       Return "CDEFGAB"(w.Place Mod 7) & {"b", "", "#"}(w.Alter + 1) & w.Place \ 7
+                   End Function
+        Assert.Equal("C4", name(60, 0, False))
+        Assert.Equal("F#4", name(66, 0, False))
+        Assert.Equal("Bb4", name(70, 0, False))
+        Assert.Equal("Eb4", name(63, -3, False))
+        Assert.Equal("G#4", name(68, 0, True))          ' A minor
+        Assert.Equal("A#4", name(70, 5, False))         ' B major
+        Assert.Equal("B3", name(59, 1, False))
+        Assert.Equal("Cb4", name(59, -6, False))
+        For f = -6 To 6
+            For p = 21 To 108
+                For Each minor In {True, False}
+                    Dim w = ScoreMaker.Spell(p, f, minor)
+                    Assert.Equal(p, (w.Place \ 7 + 1) * 12 + {0, 2, 4, 5, 7, 9, 11}(w.Place Mod 7) + w.Alter)
+                Next
+            Next
+        Next
+        Assert.Equal(1, ScoreMaker.FifthsOf("G")) : Assert.Equal(-1, ScoreMaker.FifthsOf("Dm")) : Assert.Equal(-3, ScoreMaker.FifthsOf("Eb"))
+    End Sub
+
+    <Fact> Public Sub Midi_RunsAlongWithTheSong()
+        Dim song = NoteSong(), f = Path.GetTempFileName()
+        Dim notes As New List(Of NoteEvent) From {New NoteEvent With {.Start = 0.21, .Finish = 0.6, .Pitch = 60}, New NoteEvent With {.Start = 1.7, .Finish = 2.2, .Pitch = 62}, New NoteEvent With {.Start = 7.93, .Finish = 8.4, .Pitch = 64}, New NoteEvent With {.Start = 8.2, .Finish = 9, .Pitch = 64}}
+        ScoreFiles.WriteMidi(f, song, New List(Of (Track As Integer, Notes As List(Of NoteEvent))) From {(4, notes)}, False, 1, 0)
+        Dim b = File.ReadAllBytes(f)
+        File.Delete(f)
+        ' a small reader: tempo from the first track, notes from the second
+        Dim pos = 14, tempos As New List(Of (Tick As Integer, Micro As Integer)), heard As New List(Of (Tick As Integer, Pitch As Integer)), bars As New List(Of (Tick As Integer, Beats As Integer))
+        For k = 0 To 1
+            Dim finish = pos + 8 + (CInt(b(pos + 4)) << 24 Or CInt(b(pos + 5)) << 16 Or CInt(b(pos + 6)) << 8 Or b(pos + 7))
+            pos += 8
+            Dim tick = 0
+            While pos < finish
+                Dim d = 0
+                Do
+                    d = d << 7 Or (b(pos) And &H7F)
+                    pos += 1
+                Loop While (b(pos - 1) And &H80) <> 0
+                tick += d
+                Select Case b(pos)
+                    Case &HFF
+                        If b(pos + 1) = &H51 Then tempos.Add((tick, CInt(b(pos + 3)) << 16 Or CInt(b(pos + 4)) << 8 Or b(pos + 5)))
+                        If b(pos + 1) = &H58 Then bars.Add((tick, b(pos + 3)))
+                        pos += 3 + b(pos + 2)
+                    Case &HC0 To &HCF : pos += 2
+                    Case Else
+                        If (b(pos) And &HF0) = &H90 Then heard.Add((tick, b(pos + 1)))
+                        pos += 3
+                End Select
+            End While
+            Assert.Equal(finish, pos)
+        Next
+        Dim seconds = Function(tick As Integer) As Double
+                          Dim sum = 0.0
+                          For i = 0 To tempos.Count - 1
+                              Dim until = If(i + 1 < tempos.Count, Math.Min(tick, tempos(i + 1).Tick), tick)
+                              If until > tempos(i).Tick Then sum += (until - tempos(i).Tick) / 480 * tempos(i).Micro / 1000000
+                          Next
+                          Return sum
+                      End Function
+        Assert.Equal(4, heard.Count)
+        For i = 0 To 3 : Assert.InRange(seconds(heard(i).Tick) - notes(i).Start, -0.01, 0.01) : Next
+        Assert.InRange(seconds(bars.Last().Tick) - 1.7, -0.01, 0.01)
+    End Sub
+
+    <Fact> Public Sub MusicXml_IsReadable()
+        Dim song = NoteSong(), f = Path.GetTempFileName()
+        song.Lyrics.Add(LyricLine.FromText(1.7, 3.7, "one & two <three>"))
+        Dim notes = Enumerable.Range(0, 24).Select(Function(i) New NoteEvent With {.Start = 1.7 + i * 0.5, .Finish = 2.1 + i * 0.5, .Pitch = 58 + i Mod 9}).ToList()
+        For Each track In {0, 1, 4}
+            ScoreFiles.WriteMusicXml(f, ScoreMaker.Build(song, track, If(track = 1, notes.Select(Function(n) New NoteEvent With {.Start = n.Start, .Finish = n.Finish, .Pitch = 38}).ToList(), notes), 1, 0, True))
+            Dim settings As New System.Xml.XmlReaderSettings With {.DtdProcessing = System.Xml.DtdProcessing.Ignore}
+            Dim doc As System.Xml.Linq.XDocument
+            Using r = System.Xml.XmlReader.Create(f, settings) : doc = System.Xml.Linq.XDocument.Load(r) : End Using
+            For Each m In doc.Descendants("measure")
+                Dim sum = m.Elements("note").Where(Function(n) n.Element("chord") Is Nothing).Sum(Function(n) CInt(n.Element("duration").Value))
+                Assert.Equal(16 * Math.Max(1, m.Elements("backup").Count() + 1), sum)
+            Next
+            If track = 0 Then Assert.Equal("one & two <three>", String.Join(" ", doc.Descendants("text").Select(Function(x) x.Value)))
+        Next
+        File.Delete(f)
+    End Sub
+
+    <Fact> Public Sub Transcriber_HearsMelodyChordsAndDrums()
+        Dim folder = Path.Combine(Path.GetTempPath(), "ba-" & Guid.NewGuid().ToString("N"))
+        Directory.CreateDirectory(folder)
+        Try
+            Dim song As New Song With {.Folder = folder, .Seconds = 9}
+            For k = 0 To Stems.Count - 1 : song.Files(k) = Stems.Ids(k) & ".pcm" : Next
+            Dim tune = {57, 59, 60, 62, 64, 62, 60, 59, 57, 64, 65, 64, 62, 60, 59, 57}
+            PcmWriterHelp(song.TrackFile(0), Melody(tune))
+            Dim n = 9 * 44100, keys(n - 1) As Single, bass(n - 1) As Single, drums(n - 1) As Single, rnd As New Random(2)
+            Dim ring = Sub(x As Single(), at As Double, length As Double, pitch As Integer)
+                           Dim f = 440 * Math.Pow(2, (pitch - 69) / 12)
+                           For i = 0 To CInt(length * 44100) - 1
+                               Dim t = i / 44100, a = Math.Min(1, t * 200) * Math.Exp(-t * 2) * 0.09, sum = 0.0
+                               For h = 1 To 6 : sum += Math.Sin(2 * Math.PI * f * h * t) / (h * h) : Next
+                               x(CInt(at * 44100) + i) += CSng(a * sum * 1.4)
+                           Next
+                       End Sub
+            Dim chords = {({60, 64, 67}), ({57, 60, 64}), ({53, 57, 60}), ({55, 59, 62})}
+            For i = 0 To 3
+                For Each p In chords(i) : ring(keys, 0.5 + i * 2, 1.8, p) : Next
+                For j = 0 To 3 : ring(bass, 0.5 + i * 2 + j * 0.5, 0.42, chords(i)(0) - 24) : Next
+                For j = 0 To 3
+                    Dim at = CInt((0.5 + i * 2 + j * 0.5) * 44100)
+                    For q = 0 To 6000
+                        Dim t = q / 44100
+                        If j Mod 2 = 0 Then drums(at + q) += CSng(0.5 * Math.Sin(2 * Math.PI * (55 * t + 1.5 * (1 - Math.Exp(-t * 40)))) * Math.Exp(-t * 25)) Else drums(at + q) += CSng(((rnd.NextDouble() - 0.5) * 0.5 + 0.25 * Math.Sin(2 * Math.PI * 220 * t)) * Math.Exp(-t * 30))
+                    Next
+                Next
+            Next
+            PcmWriterHelp(song.TrackFile(4), keys) : PcmWriterHelp(song.TrackFile(2), bass) : PcmWriterHelp(song.TrackFile(1), drums)
+            song.Analysis.Key = "C"
+            Dim sung = Transcriber.Find(song, 0, 0, Nothing, CancellationToken.None)
+            Assert.True(tune.SequenceEqual(sung.Select(Function(q) q.Pitch)), String.Join(" ", sung.Select(Function(q) $"{q.Pitch}:{q.Start:0.00}-{q.Finish:0.00}")))
+            For i = 0 To tune.Length - 1 : Assert.InRange(sung(i).Start - i * 0.5, -0.1, 0.06) : Next
+            Dim played = Transcriber.Find(song, 4, 0, Nothing, CancellationToken.None)
+            For i = 0 To 3
+                Dim at = 0.5 + i * 2
+                Assert.Equal(chords(i), played.Where(Function(q) Math.Abs(q.Start - at) < 0.08).Select(Function(q) q.Pitch).Distinct().OrderBy(Function(q) q).Where(Function(q) q < 72).ToArray())
+            Next
+            Dim low = Transcriber.Find(song, 2, 0, Nothing, CancellationToken.None)
+            Assert.InRange(low.Count, 14, 16)
+            Assert.Equal({36, 33, 29, 31}, low.Select(Function(q) q.Pitch).Distinct().ToArray())
+            Dim hits = Transcriber.Find(song, 1, 0, Nothing, CancellationToken.None)
+            Assert.Equal(8, hits.Where(Function(q) q.Pitch = 36).Count())
+            Assert.Equal(8, hits.Where(Function(q) q.Pitch = 38).Count())
+            Assert.True(NoteSound.Wav(played, False, song.TrackFile(4), 0, 5, 0).Length = 44 + 5 * 22050 * 2)
+        Finally
+            Directory.Delete(folder, True)
+        End Try
+    End Sub
 End Class

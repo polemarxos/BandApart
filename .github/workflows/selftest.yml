@@ -71,4 +71,6 @@ jobs:
             selftest/*.log
             selftest/*.mp3
             selftest/*.pdf
+            selftest/*.mid
+            selftest/*.musicxml
             selftest/*.mp4

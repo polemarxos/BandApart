@@ -470,6 +470,11 @@ Public Module Analyzer
     End Function
 
     ''' <summary>The major key with the same notes, or -1.</summary>
+    ''' <summary>The major key with the same notes, 0 = C; −1 when the key is not known.</summary>
+    Public Function MajorOf(key As String) As Integer
+        Return Major(key)
+    End Function
+
     Private Function Major(key As String) As Integer
         Dim root, bass As Integer, kind As String = Nothing
         If Not Parse(key, root, kind, bass) Then Return -1

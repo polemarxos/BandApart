@@ -199,6 +199,18 @@ Public Module Tester
                 Screen_(f, "readme-" & look.Item2 & "-karaoke")
                 f.DemoScore(report, 27.4)
                 Screen_(f, "readme-" & look.Item2 & "-score")
+                Using d = f.NotesWindow()
+                    d.Show(f)
+                    d.Choose(StemKind.Piano)
+                    Dim found = d.FindNotes()
+                    While Not found.IsCompleted : Wait(50) : End While
+                    Screen_(d, "readme-" & look.Item2 & "-notes")
+                    d.Choose(StemKind.Vocals)
+                    found = d.FindNotes()
+                    While Not found.IsCompleted : Wait(50) : End While
+                    Screen_(d, "readme-" & look.Item2 & "-notes2")
+                    d.Close()
+                End Using
                 Say(report.Score > 60 AndAlso report.Score < 98, "pictures for the README, score " & report.Score)
                 f.Close()
             End Using
@@ -445,7 +457,7 @@ Public Module Tester
             Dim song = songs(0)
             For Each d In {(DirectCast(New SettingsDialog(settings, songs), Form), "4-settings"), (New ExportDialog(song, song.Mix, 0.8, 2, settings), "5-export"),
                            (New LyricsEditor(Lyrics.ToLrc(song.Lyrics, "", "")), "6-edit"), (New RenameDialog(song), "7-rename"), (New ChordDialog("F#m7b5/C", "G", 3), "15-chord"), (New ExportDialog(song, song.Mix, 0.8, 2, settings, 3), "18-video"),
-                           (New KeyDialog(song, settings), "19-key"), (f.TestSheet(), "20-sheet"), (Pair(songs), "21-mashup"),
+                           (New KeyDialog(song, settings), "19-key"), (f.TestSheet(), "20-sheet"), (f.NotesWindow(), "25-notes"), (Pair(songs), "21-mashup"),
                            (New EffectDialog(Effect.ById("eq"), song, New Selection With {.From = 0, .UpTo = 44100, .Tracks = New List(Of Integer) From {0}}), "10-eq"), (New EffectDialog(Effect.ById("noise"), song, New Selection With {.From = 0, .UpTo = 44100, .Tracks = New List(Of Integer) From {0}}), "11-noise")}
                 Using d.Item1
                     d.Item1.Show(f)
@@ -454,6 +466,20 @@ Public Module Tester
                         Dim measured = key.MeasureSong()
                         While Not measured.IsCompleted : Wait(50) : End While
                         Say(measured.IsCompletedSuccessfully, "range of the voice measured")
+                    End If
+                    Dim notes = TryCast(d.Item1, NotesDialog)
+                    If notes IsNot Nothing Then
+                        For Each k In {StemKind.Vocals, StemKind.Drums, StemKind.Piano, StemKind.Bass, StemKind.Guitar}
+                            notes.Choose(k)
+                            Dim watch_ = Stopwatch.StartNew(), found = notes.FindNotes()
+                            While Not found.IsCompleted AndAlso watch_.Elapsed.TotalSeconds < 120 : Wait(50) : End While
+                            Say(found.IsCompletedSuccessfully, $"notes of {k}: {notes.PageCount} pages in {watch_.Elapsed.TotalSeconds:0.0} s")
+                        Next
+                        For Each q In {(1, "notes.pdf"), (2, "notes.mid"), (3, "all.mid"), (4, "notes.musicxml")}
+                            Dim target = Path.Combine(_out, tag & "-" & q.Item2), saved = notes.Save(target, q.Item1)
+                            While Not saved.IsCompleted : Wait(50) : End While
+                            Say(saved.IsCompletedSuccessfully AndAlso New FileInfo(target).Length > 200, "saved " & q.Item2)
+                        Next
                     End If
                     Dim sheet = TryCast(d.Item1, SheetDialog)
                     If sheet IsNot Nothing Then

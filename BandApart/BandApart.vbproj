@@ -12,7 +12,7 @@
     <OptionInfer>On</OptionInfer>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <Product>BandApart</Product>
     <Company>polemarxos</Company>
     <Description>Splits any song into vocals, drums, bass, guitar and piano</Description>
@@ -32,6 +32,9 @@
   <ItemGroup>
     <EmbeddedResource Include="app.ico" LogicalName="app.ico" />
     <EmbeddedResource Include="Assets\vocals-big.onnx" LogicalName="vocals-big.onnx" />
+    <EmbeddedResource Include="Assets\notes.onnx" LogicalName="notes.onnx" />
+    <EmbeddedResource Include="Assets\glyphs.txt" LogicalName="glyphs.txt" />
+    <EmbeddedResource Include="..\LICENCES.txt" LogicalName="licences.txt" />
   </ItemGroup>
 
 </Project>
