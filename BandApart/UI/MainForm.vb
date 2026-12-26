@@ -238,6 +238,7 @@ Public Class MainForm
         _karaState.UseMnemonic = False
         _karaBar.Controls.Add(_karaState)
         AddHandler _karaBar.Resize, Sub() _karaState.Bounds = New Rectangle(Dip(20), Dip(44), Math.Max(Dip(10), _karaBar.Width - Dip(40)), Dip(26))
+        AddHandler _karaBar.Resize, Sub() UpdateKaraoke()
         _karaPage.Controls.Add(_karaLyrics)
         _karaPage.Controls.Add(_karaResult)
         _karaPage.Controls.Add(_karaBar)
@@ -1697,6 +1698,7 @@ Public Class MainForm
         _karaWords.Enabled = Not busy
         _karaWords.Text = _makeLyrics.Text
         Dim x = Dip(20)
+        _karaVideo.Text = Lang.T("Βίντεο καραόκε…", "Karaoke video…")
         For Each b In {_karaStart, _karaScore, _karaTune, _karaVideo, _karaWords, _karaDelete}
             If b IsNot _karaDelete Then b.Fit()
             If b Is _karaScore OrElse b Is _karaDelete OrElse b Is _karaTune Then If Not take Then Continue For
@@ -1704,6 +1706,16 @@ Public Class MainForm
             b.Location = New Point(x, Dip(2))
             x = b.Right + Dip(8)
         Next
+        Dim over = x - _karaBar.Width
+        If over > 0 AndAlso _karaBar.Width > Dip(300) Then
+            ' in the smallest window the video button shows only its icon
+            Dim less = _karaVideo.Width - Dip(40)
+            _karaVideo.Text = ""
+            _karaVideo.Width = Dip(40)
+            For Each b In {_karaWords, _karaDelete}
+                If b.Left > _karaVideo.Left Then b.Left -= less
+            Next
+        End If
         _karaStart.Invalidate()
     End Sub
 
