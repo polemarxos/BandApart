@@ -59,6 +59,10 @@ Public Class NotesDialog
                     _shown(i) = b
                 End If
                 e.Graphics.DrawImageUnscaled(b, r.Location)
+                If Not Theme.Dark Then
+                    ' white paper needs an edge on a light window
+                    Using edge As New Pen(Color.FromArgb(205, 208, 216)) : e.Graphics.DrawRectangle(edge, r.X, r.Y, r.Width - 1, r.Height - 1) : End Using
+                End If
             Next
         End Sub
 

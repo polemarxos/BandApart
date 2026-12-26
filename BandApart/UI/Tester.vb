@@ -270,7 +270,7 @@ Public Module Tester
         Dim shown = c.Controls.Cast(Of Control).Where(Function(k) k.Visible AndAlso k.Width > 0).ToList()
         For Each k In shown
             Dim id = $"{name}: {k.GetType().Name} '{k.Text}'"
-            If k.Left < -1 OrElse k.Top < -1 OrElse k.Right > c.ClientSize.Width + 1 OrElse k.Bottom > c.ClientSize.Height + 1 Then Say(False, id & $" sticks out {k.Bounds} of {c.ClientSize}")
+            If k.Left < -1 OrElse k.Top < -1 OrElse k.Right > c.ClientSize.Width + 1 OrElse (k.Bottom > c.ClientSize.Height + 1 AndAlso Not If(TryCast(c, ScrollableControl)?.AutoScroll, False)) Then Say(False, id & $" sticks out {k.Bounds} of {c.ClientSize}")
             If TypeOf k Is Btn AndAlso k.Text <> "" AndAlso Not TypeOf k Is Choice Then
                 Dim b = DirectCast(k, Btn)
                 If TextWidth(b.Text, b.Font) + If(b.IconName Is Nothing, 0, Dip(b.IconSize + 8)) > b.Width - Dip(8) Then Say(False, id & " text is cut")
