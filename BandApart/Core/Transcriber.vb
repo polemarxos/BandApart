@@ -186,7 +186,7 @@ Public Module Transcriber
     End Function
 
     ''' <summary>Cheapest way through the song with one state for silence (0) and one for every note.</summary>
-    Private Function Path_(count As Integer, states As Integer, cost As Func(Of Integer, Integer, Double), change As Double) As Integer()
+    Friend Function Path_(count As Integer, states As Integer, cost As Func(Of Integer, Integer, Double), change As Double) As Integer()
         Dim d(states - 1) As Double, from(count - 1, states - 1) As Short
         For s = 0 To states - 1 : d(s) = cost(0, s) : Next
         For t As Integer = 1 To count - 1

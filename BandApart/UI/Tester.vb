@@ -367,7 +367,7 @@ Public Module Tester
             Dim karaShots = 0
             f.TestShot = Sub()
                              karaShots += 1
-                             Shot(f, tag & "-23-karaoke-" & {"ready", "done", "mixer"}(Math.Min(2, karaShots - 1)))
+                             Shot(f, tag & "-23-karaoke-" & {"ready", "done", "tuned", "mixer"}(Math.Min(3, karaShots - 1)))
                          End Sub
             Dim kara = f.TestKaraoke(), karaClock = Stopwatch.StartNew()
             While Not kara.IsCompleted AndAlso karaClock.Elapsed.TotalSeconds < 120 : Wait(50) : End While
@@ -457,7 +457,7 @@ Public Module Tester
             Dim song = songs(0)
             For Each d In {(DirectCast(New SettingsDialog(settings, songs), Form), "4-settings"), (New ExportDialog(song, song.Mix, 0.8, 2, settings), "5-export"),
                            (New LyricsEditor(Lyrics.ToLrc(song.Lyrics, "", "")), "6-edit"), (New RenameDialog(song), "7-rename"), (New ChordDialog("F#m7b5/C", "G", 3), "15-chord"), (New ExportDialog(song, song.Mix, 0.8, 2, settings, 3), "18-video"),
-                           (New KeyDialog(song, settings), "19-key"), (f.TestSheet(), "20-sheet"), (f.NotesWindow(), "25-notes"), (Pair(songs), "21-mashup"),
+                           (New KeyDialog(song, settings), "19-key"), (f.TestSheet(), "20-sheet"), (f.TuneWindow(), "26-tune"), (New EffectDialog(Effect.ById("tune"), song, New Selection With {.From = 0, .UpTo = 88200, .Tracks = New List(Of Integer) From {6}}, "", True), "27-tuned"), (f.NotesWindow(), "25-notes"), (Pair(songs), "21-mashup"),
                            (New EffectDialog(Effect.ById("eq"), song, New Selection With {.From = 0, .UpTo = 44100, .Tracks = New List(Of Integer) From {0}}), "10-eq"), (New EffectDialog(Effect.ById("noise"), song, New Selection With {.From = 0, .UpTo = 44100, .Tracks = New List(Of Integer) From {0}}), "11-noise")}
                 Using d.Item1
                     d.Item1.Show(f)

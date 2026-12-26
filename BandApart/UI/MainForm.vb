@@ -24,7 +24,7 @@ Public Class MainForm
     Private ReadOnly _main As New Panel, _empty As New EmptyView, _songPanel As New Panel, _head As New Panel, _content As New Panel, _bar As New Panel
     Private ReadOnly _tabMixer As Btn, _tabEdit As Btn, _tabLyrics As Btn, _tabPlay As Btn, _tools As Btn, _export As Btn, _settings As Btn
     Private ReadOnly _karaPage As New Panel, _karaBar As New Panel, _karaLyrics As New LyricsView, _karaResult As New SingingView, _karaState As New Label
-    Private ReadOnly _karaStart As Btn, _karaScore As Btn, _karaVideo As Btn, _karaWords As Btn, _karaDelete As Btn
+    Private ReadOnly _karaStart As Btn, _karaScore As Btn, _karaVideo As Btn, _karaWords As Btn, _karaDelete As Btn, _karaTune As Btn
     Private ReadOnly _playPage As New Panel, _playBar As New Panel, _playView As New PlayView
     Private ReadOnly _instrument As New Choice, _capo As New Choice, _countBtn As Btn, _keyBtn As Btn, _sheetBtn As Btn, _notesBtn As Btn
     Private ReadOnly _mixer As New MixerView, _lyricsPage As New Panel, _lyricsBar As New Panel, _lyrics As New LyricsView
@@ -225,8 +225,9 @@ Public Class MainForm
         _karaScore = New Btn(Lang.T("Πόσο καλά τραγούδησα;", "How well did I sing?"), "check")
         _karaVideo = New Btn(Lang.T("Βίντεο καραόκε…", "Karaoke video…"), "video")
         _karaWords = New Btn(Lang.T("Δημιουργία στίχων", "Create lyrics"), "lyrics")
+        _karaTune = New Btn("Auto-tune…", "fork")
         _karaDelete = New Btn("", "trash") With {.Width = Dip(38)}
-        For Each b In {_karaStart, _karaScore, _karaVideo, _karaDelete, _karaWords}
+        For Each b In {_karaStart, _karaScore, _karaTune, _karaVideo, _karaDelete, _karaWords}
             b.TabStop = False
             _karaBar.Controls.Add(b)
         Next
@@ -325,6 +326,7 @@ Public Class MainForm
         AddHandler _karaVideo.Click, Sub() ShowExport(3)
         AddHandler _karaWords.Click, Sub() MakeLyrics()
         AddHandler _karaDelete.Click, Sub() DeleteRecording()
+        AddHandler _karaTune.Click, Sub() TuneRecording()
         AddHandler _karaLyrics.SeekTo, Sub(s, t) SeekTo(t)
         AddHandler _karaResult.PlayFrom, Sub(s, t)
                                              SeekTo(t)
@@ -426,7 +428,7 @@ Public Class MainForm
                          (_back, Lang.T("5 δευτερόλεπτα πίσω (←)", "5 seconds back (←)")), (_fwd, Lang.T("5 δευτερόλεπτα μπροστά (→)", "5 seconds forward (→)")),
                          (_loop, Lang.T("Επανάληψη τμήματος (L). Σύρε στον χάρακα για να το διαλέξεις.", "Loop a part (L). Drag the ruler to choose it.")),
                          (_click, Lang.T("Μετρονόμος στον ρυθμό του τραγουδιού", "Metronome on the beat of the song")), (_karaoke, Lang.T("Καραόκε: οι στίχοι, η ηχογράφησή σου και πόσο καλά τραγούδησες (K)", "Karaoke: the lyrics, your recording and how well you sang (K)")),
-                         (_karaDelete, Lang.T("Διαγραφή της ηχογράφησης", "Delete the recording")), (_karaVideo, Lang.T("Αποθήκευση σε βίντεο MP4 με τους στίχους, και με τη δική σου φωνή αν θέλεις", "Save as an MP4 video with the lyrics, and with your own voice if you like")),
+                         (_karaTune, Lang.T("Διορθώνει τις φάλτσες νότες της ηχογράφησής σου", "Corrects the notes of your recording that are off")), (_karaDelete, Lang.T("Διαγραφή της ηχογράφησης", "Delete the recording")), (_karaVideo, Lang.T("Αποθήκευση σε βίντεο MP4 με τους στίχους, και με τη δική σου φωνή αν θέλεις", "Save as an MP4 video with the lyrics, and with your own voice if you like")),
                          (_cutBtn, Lang.T("Αποκοπή (Ctrl+X)", "Cut (Ctrl+X)")), (_copyBtn, Lang.T("Αντιγραφή (Ctrl+C)", "Copy (Ctrl+C)")), (_pasteBtn, Lang.T("Επικόλληση εκεί που έκανες κλικ (Ctrl+V)" & vbCrLf & "Από πάνω, χωρίς να μετακινηθεί τίποτα: Ctrl+Shift+V", "Paste where you clicked (Ctrl+V)" & vbCrLf & "Paste over, nothing moves: Ctrl+Shift+V")),
                          (_deleteBtn, Lang.T("Διαγραφή (Delete): ό,τι ακολουθεί έρχεται μπροστά", "Delete (Del): what follows moves forward")), (_silenceBtn, Lang.T("Σίγαση του κομματιού: τίποτα δεν μετακινείται", "Silence the part: nothing moves")),
                          (_recBtn, Lang.T("Γράφει από το μικρόφωνο σε δικό του κανάλι, ενώ παίζει το τραγούδι (R)", "Records the microphone to its own track while the song plays (R)")),
@@ -1304,7 +1306,16 @@ Public Class MainForm
             Return
         End If
         Dim c = _mixer.Chosen
-        Dim values = fx.Params.Select(Function(p) p.Start).ToArray()
+        If id = "tune" Then
+            ' only voices: with instruments it would make a mess
+            Dim voices = c.Tracks.Where(Function(k) k = StemKind.Vocals OrElse k = Stems.Backing OrElse k = Stems.Recording).ToList()
+            If voices.Count = 0 Then
+                MsgDialog.Info(Me, "Auto-tune", Lang.T("Είναι μόνο για φωνή. Διάλεξε ένα κομμάτι από τη φωνή ή από την ηχογράφησή σου.", "It is only for voices. Select a part of the vocals or of your recording."))
+                Return
+            End If
+            c = New Selection With {.From = c.From, .UpTo = c.UpTo, .Tracks = voices}
+        End If
+        Dim values = fx.Defaults()
         If fx.Params.Length > 0 Then
             _player.Pause()
             UpdateButtons()
@@ -1549,6 +1560,31 @@ Public Class MainForm
         If _karaokeOn Then _karaState.Text = Lang.T("Η ηχογράφηση διαγράφηκε. Με το βέλος πάνω (Ctrl+Z) γυρίζει.", "The recording was deleted. The arrow at the top (Ctrl+Z) brings it back.")
     End Sub
 
+    ''' <summary>Auto-tune for the user's recording. It can be opened again to change it or to take it away.</summary>
+    Private Async Sub TuneRecording()
+        If _song Is Nothing OrElse _editing OrElse _recorder IsNot Nothing OrElse _scoring OrElse Not _song.Has(Stems.Recording) Then Return
+        _player.Pause()
+        UpdateButtons()
+        Dim name = "Auto-tune", values() As Double = Nothing, answer As DialogResult
+        Using d = TuneWindow()
+            answer = d.ShowDialog(Me)
+            values = d.Values()
+        End Using
+        If answer = DialogResult.OK Then
+            Await EditAsync(name, Sub(ct) _editor.TuneRecording(values, name, ct), Nothing)
+            If _karaokeOn AndAlso _song IsNot Nothing AndAlso _song.IsTuned() Then _karaState.Text = Lang.T("Το auto-tune μπήκε. Play για να το ακούσεις με τη μουσική. Ο βαθμός σου μετρά τη φωνή όπως την τραγούδησες.", "Auto-tune is on. Press Play to hear it with the music. Your score still counts the voice as you sang it.")
+        ElseIf answer = DialogResult.No Then
+            name = Lang.T("Χωρίς auto-tune", "Without auto-tune")
+            Await EditAsync(name, Sub(ct) _editor.UntuneRecording(name), Nothing)
+            If _karaokeOn Then _karaState.Text = Lang.T("Η φωνή σου είναι πάλι όπως την τραγούδησες.", "Your voice is again as you sang it.")
+        End If
+    End Sub
+
+    Friend Function TuneWindow() As EffectDialog
+        Dim file = _song.TakeFile()
+        Return New EffectDialog(Effect.ById("tune"), _song, New Selection With {.From = 0, .UpTo = New FileInfo(file).Length \ 4, .Tracks = New List(Of Integer) From {Stems.Recording}}, file, _song.IsTuned())
+    End Function
+
     ' ---------- karaoke ----------
 
     Private _karaokeOn As Boolean, _singerMute As Boolean, _noMic As Boolean, _scoring As Boolean
@@ -1651,6 +1687,9 @@ Public Class MainForm
         _karaScore.Visible = take
         _karaScore.Enabled = Not busy
         _karaScore.Checked = _karaResult.Visible AndAlso _karaokeOn
+        _karaTune.Visible = take
+        _karaTune.Enabled = Not busy
+        _karaTune.Checked = take AndAlso _song.IsTuned()
         _karaDelete.Visible = take
         _karaDelete.Enabled = Not busy
         _karaVideo.Enabled = Not busy AndAlso _song.Lyrics.Count > 0
@@ -1658,9 +1697,9 @@ Public Class MainForm
         _karaWords.Enabled = Not busy
         _karaWords.Text = _makeLyrics.Text
         Dim x = Dip(20)
-        For Each b In {_karaStart, _karaScore, _karaVideo, _karaWords, _karaDelete}
+        For Each b In {_karaStart, _karaScore, _karaTune, _karaVideo, _karaWords, _karaDelete}
             If b IsNot _karaDelete Then b.Fit()
-            If b Is _karaScore OrElse b Is _karaDelete Then If Not take Then Continue For
+            If b Is _karaScore OrElse b Is _karaDelete OrElse b Is _karaTune Then If Not take Then Continue For
             If b Is _karaWords AndAlso _song.Lyrics.Count > 0 AndAlso _lyricsJob Is Nothing Then Continue For
             b.Location = New Point(x, Dip(2))
             x = b.Right + Dip(8)
@@ -2544,7 +2583,7 @@ Public Class MainForm
         If Math.Abs(_song.Seconds - before) > 0.02 Then Return "paste: " & _song.Seconds
         For Each fx In Effect.All()
             Dim one = fx
-            Await EditAsync(fx.Name, Sub(ct) _editor.Apply(New Selection With {.From = 44100, .UpTo = 4 * 44100L, .Tracks = New List(Of Integer) From {1, 3}}, one, one.Params.Select(Function(p) p.Start).ToArray(), one.Name, Nothing, ct), Nothing)
+            Await EditAsync(fx.Name, Sub(ct) _editor.Apply(New Selection With {.From = 44100, .UpTo = 4 * 44100L, .Tracks = New List(Of Integer) From {0, 1, 3}}, one, one.Defaults(), one.Name, Nothing, ct), Nothing)
             If _editor.UndoName <> fx.Name Then Return fx.Name & " did not finish"
         Next
         While _editor.UndoName IsNot Nothing
@@ -2619,6 +2658,24 @@ Public Class MainForm
         If String.Join("|", _song.Files) <> files Then Return "undo did not take the recording back"
         _redoBtn.PerformClick()
         While _editing : Await Task.Delay(30) : End While
+        ' auto-tune: the score stays that of the real voice, a second go starts from the real voice too
+        Dim take = _song.Files(Stems.Recording)
+        For go = 1 To 2
+            Await EditAsync("tune", Sub(ct) _editor.TuneRecording({100, 0}, "tune", ct), Nothing)
+            If Not _song.IsTuned() OrElse _song.RawTake <> take OrElse Not _karaTune.Checked Then Return "auto-tune did not work"
+        Next
+        Await ShowScoreAsync()
+        If Not _karaResult.Visible OrElse _karaResult.Score < 90 Then Return "no score after auto-tune: " & _karaResult.Score
+        TestShot?.Invoke()
+        Using d = TuneWindow()
+            Dim v = d.Values()
+            If d.Render(v, True).SequenceEqual(d.Render(v)) Then Return "auto-tune changes nothing in the preview"
+        End Using
+        _undoBtn.PerformClick()
+        While _editing : Await Task.Delay(30) : End While
+        If Not _song.IsTuned() Then Return "undo lost the earlier auto-tune"
+        Await EditAsync("untune", Sub(ct) _editor.UntuneRecording("untune"), Nothing)
+        If _song.IsTuned() OrElse _song.Files(Stems.Recording) <> take Then Return "the real voice did not come back"
         ShowTab(0)
         If _song.Mix.Mute(0) <> muted OrElse _karaPage.Visible Then Return "the singer did not come back"
         TestShot?.Invoke()

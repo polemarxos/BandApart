@@ -34,6 +34,8 @@ Everything runs on your own computer: no account, no uploads, no subscription. B
 3. Stop, or sing to the end. **How well did I sing?** gives a score for the song and for every line, with your notes next to the singer's. An octave lower or higher counts as right.
 4. Your recording stays in the song as a track of its own. Listen to it, sing again, or delete it.
 
+**Auto-tune** corrects the notes of your recording that are off. It follows the notes of the song's own singer, in your octave. One slider goes from natural to the well-known robot voice. Listen before and after; the voice as you sang it is kept, and your score still counts that one.
+
 **Karaoke video** saves an MP4 with the lyrics, without the singer or with your own voice. It also plays on a TV.
 
 Is the song too high or too low? **My key** on the **Play** tab listens to you for ten seconds and suggests the pitch that suits your voice.
@@ -91,6 +93,7 @@ At the first song BandApart downloads a separation model (272–676 MB) that sui
 **Edit**
 - Select a part of one instrument or of all, then cut, copy, paste, delete or silence it.
 - Effects with preview: fades, volume, normalize, noise removal, equalizer, compressor, reverb, echo.
+- **Auto-tune** for the vocals or your recording. It needs one voice at a time, and corrects notes, not timing. The more a note has to move, the less natural it sounds.
 - Record the microphone to its own track, lined up with the song.
 - **Mashup**: the voice of one song over the music of another, with speed and key matched.
 - Undo and redo for everything. The separated originals are always kept.

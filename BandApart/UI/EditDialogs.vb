@@ -10,16 +10,28 @@ Public Class EffectDialog
 
     Private ReadOnly _fx As Effect, _song As Song, _sel As Selection
     Private ReadOnly _sliders As New List(Of Slider)
-    Private ReadOnly _listen As Btn
+    Private ReadOnly _listen As Btn, _plain As Btn, _option As Choice
+    Private ReadOnly _file As String, _useKey As Boolean
+    Private _start As Long = -1, _playing As Btn
     Private _out As WaveOutEvent
 
-    Public Sub New(fx As Effect, song As Song, sel As Selection)
+    ''' <summary>file: listen to this instead of the first track. back: offer to go back to the voice without the effect.</summary>
+    Public Sub New(fx As Effect, song As Song, sel As Selection, Optional file As String = "", Optional back As Boolean = False)
         MyBase.New(fx.Name, 460, 100)
-        _fx = fx : _song = song : _sel = sel
+        _fx = fx : _song = song : _sel = sel : _file = file
         Dim y = 20
         If fx.Hint <> "" Then
             AddLabel(fx.Hint, 24, y, 412, 54, True)
             y += 62
+        End If
+        ' only the user's own recording can follow the singer
+        _useKey = fx.Options.Length > 0 AndAlso Not sel.Tracks.Contains(Stems.Recording)
+        If fx.Options.Length > 0 AndAlso Not _useKey Then
+            _option = New Choice With {.Bounds = New Rectangle(Dip(24), Dip(y), Dip(412), Dip(36))}
+            For i = 0 To fx.Options.Length - 1 : _option.Add(i.ToString(), fx.Options(i)) : Next
+            _option.Value = "0"
+            Body.Controls.Add(_option)
+            y += 50
         End If
         For Each p In fx.Params
             Dim q = p
@@ -37,21 +49,41 @@ Public Class EffectDialog
         _listen = New Btn(Lang.T("Άκουσέ το", "Listen"), "play") With {.Location = New Point(Dip(24), Dip(12))}
         AddHandler _listen.Click, AddressOf Listen
         Foot.Controls.Add(_listen)
+        If fx.Id = "tune" Then
+            ' before and after sit under the sliders, so that the buttons below have room
+            _listen.Text = Lang.T("Άκου μετά", "Listen: after")
+            _listen.Fit()
+            _plain = New Btn(Lang.T("Άκου πριν", "Listen: before"), "play")
+            ClientSize = New Size(ClientSize.Width, ClientSize.Height + Dip(50))
+            Foot.Controls.Remove(_listen)
+            _plain.Location = New Point(Dip(24), Dip(y))
+            _listen.Location = New Point(_plain.Right + Dip(8), Dip(y))
+            Body.Controls.Add(_plain)
+            Body.Controls.Add(_listen)
+            AddHandler _plain.Click, AddressOf Listen
+            If back Then AddButton(Lang.T("Χωρίς auto-tune", "Without auto-tune"), Look.Normal, DialogResult.No)
+        End If
     End Sub
 
     Public Function Values() As Double()
-        Return _sliders.Select(Function(s) s.Value).ToArray()
+        Dim v = _sliders.Select(Function(s) s.Value)
+        If _fx.Options.Length > 0 Then v = v.Append(If(_useKey, 1.0, CDbl(Integer.Parse(_option.Value))))
+        Return v.ToArray()
     End Function
 
     Private Async Sub Listen(sender As Object, e As EventArgs)
+        Dim button = DirectCast(sender, Btn), before = button Is _plain
         If _out IsNot Nothing Then
+            Dim again = _playing Is button
             StopSound()
-            Return
+            If again Then Return
         End If
+        _playing = button
         _listen.Enabled = False
+        If _plain IsNot Nothing Then _plain.Enabled = False
         Dim v = Values()
         Try
-            Dim data = Await Task.Run(Function() Render(v))
+            Dim data = Await Task.Run(Function() Render(v, before))
             If IsDisposed Then Return
             Dim o As New WaveOutEvent
             Dim src As New BufferedWaveProvider(New WaveFormat(Pcm.Rate, 16, 2)) With {.BufferLength = data.Length + 4, .ReadFully = False}
@@ -60,24 +92,43 @@ Public Class EffectDialog
             AddHandler o.PlaybackStopped, Sub() If o Is _out Then StopSound()
             _out = o
             o.Play()
-            _listen.IconName = "pause"
+            button.IconName = "pause"
         Catch ex As Exception
             Log.Write("Preview", ex)
             _out = Nothing
             If Not IsDisposed Then MsgDialog.Fail(Me, Lang.T("Δεν μπορώ να το παίξω", "It cannot be played"), ex.Message)
         End Try
-        If Not IsDisposed Then _listen.Enabled = True : _listen.Invalidate()
+        If IsDisposed Then Return
+        For Each b In {_listen, _plain}
+            If b IsNot Nothing Then b.Enabled = True : b.Invalidate()
+        Next
     End Sub
 
+    ''' <summary>Where a voice is worth listening to: the loudest seconds of the selection.</summary>
+    Private Function Loudest(file As String, seconds As Integer) As Long
+        Dim l() As Single = Nothing, r() As Single = Nothing
+        SongEditor.ReadPart(file, _sel.From, CInt(_sel.Length), l, r)
+        Dim n = l.Length \ Pcm.Rate, sum(n) As Double, best = 0, most = -1.0
+        For i = 0 To n * Pcm.Rate - 1 : sum(i \ Pcm.Rate) += Math.Abs(l(i) + r(i)) : Next
+        For s = 0 To Math.Max(0, n - seconds)
+            Dim v = 0.0
+            For j = s To Math.Min(n, s + seconds - 1) : v += sum(j) : Next
+            If v > most * 1.02 Then most = v : best = s
+        Next
+        Return _sel.From + CLng(best) * Pcm.Rate
+    End Function
+
     ''' <summary>Up to 8 seconds of the selected tracks with the effect. The noise remover first hears up to 40 s, to learn.</summary>
-    Private Function Render(v() As Double) As Byte()
+    Friend Function Render(v() As Double, Optional before As Boolean = False) As Byte()
+        If _start < 0 Then _start = If(_fx.Id = "tune", Loudest(If(_file <> "", _file, _song.TrackFile(_sel.Tracks(0))), 8), _sel.From)
         Dim heard = CInt(Math.Min(_sel.Length, 8L * Pcm.Rate))
         Dim used = CInt(Math.Min(_sel.Length, If(_fx.Id = "noise" OrElse _fx.Id = "normalize", 40L, 8L) * Pcm.Rate))
         Dim sumL(heard - 1) As Single, sumR(heard - 1) As Single
         For Each k In _sel.Tracks
             Dim l() As Single = Nothing, r() As Single = Nothing
-            SongEditor.ReadPart(_song.TrackFile(k), _sel.From, used, l, r)
-            _fx.Run.Invoke(l, r, v, CancellationToken.None)
+            SongEditor.ReadPart(If(_file <> "", _file, _song.TrackFile(k)), _start, used, l, r)
+            _fx.Song = _song : _fx.From = _start : _fx.Track = k
+            If Not before Then _fx.Run.Invoke(l, r, v, CancellationToken.None)
             For i = 0 To heard - 1
                 sumL(i) += l(i)
                 sumR(i) += r(i)
@@ -96,7 +147,10 @@ Public Class EffectDialog
         Dim o = _out
         _out = Nothing
         o?.Dispose()
-        If Not IsDisposed Then _listen.IconName = "play" : _listen.Invalidate()
+        If IsDisposed Then Return
+        For Each b In {_listen, _plain}
+            If b IsNot Nothing Then b.IconName = "play" : b.Invalidate()
+        Next
     End Sub
 
     Protected Overrides Sub OnFormClosed(e As FormClosedEventArgs)

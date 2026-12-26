@@ -49,6 +49,7 @@ Public NotInheritable Class SongEditor
     Private Class Snapshot
         Public Name As String
         Public Files As List(Of String)
+        Public Raw As String = "", Tuned As String = ""
         Public Seconds As Double
         Public Analysis As String
         Public Lyrics As String
@@ -90,7 +91,11 @@ Public NotInheritable Class SongEditor
     ''' <summary>Removes the versions that nothing points to any more. The originals stay.</summary>
     Public Sub CleanUp()
         Dim keep = Song.Files.Concat(Song.Originals()).ToHashSet(StringComparer.OrdinalIgnoreCase)
-        For Each s In _undo.Concat(_redo) : keep.UnionWith(s.Files) : Next
+        If Song.IsTuned() Then keep.Add(Song.RawTake)
+        For Each s In _undo.Concat(_redo)
+            keep.UnionWith(s.Files)
+            If s.Tuned <> "" AndAlso s.Files.Contains(s.Tuned) Then keep.Add(s.Raw)
+        Next
         For Each f In Directory.GetFiles(Song.Folder).Where(Function(n) n.EndsWith(".pcm") OrElse n.EndsWith(".pcm.peaks"))
             Dim name = Path.GetFileName(f)
             If name.EndsWith(".peaks") Then name = name.Substring(0, name.Length - 6)
@@ -104,7 +109,7 @@ Public NotInheritable Class SongEditor
     End Sub
 
     Private Function Take(name As String) As Snapshot
-        Return New Snapshot With {.Name = name, .Files = Song.Files.ToList(), .Seconds = Song.Seconds, .Analysis = JsonSerializer.Serialize(Song.Analysis), .Lyrics = JsonSerializer.Serialize(Song.Lyrics)}
+        Return New Snapshot With {.Name = name, .Files = Song.Files.ToList(), .Raw = Song.RawTake, .Tuned = Song.TunedTake, .Seconds = Song.Seconds, .Analysis = JsonSerializer.Serialize(Song.Analysis), .Lyrics = JsonSerializer.Serialize(Song.Lyrics)}
     End Function
 
     ''' <summary>The other side of a step, before it is undone or redone.</summary>
@@ -147,6 +152,7 @@ Public NotInheritable Class SongEditor
             Return
         End If
         Song.Files = s.Files.ToList()
+        Song.RawTake = s.Raw : Song.TunedTake = s.Tuned
         Song.Seconds = s.Seconds
         Song.Analysis = JsonSerializer.Deserialize(Of SongAnalysis)(s.Analysis)
         Song.Lyrics = JsonSerializer.Deserialize(Of List(Of LyricLine))(s.Lyrics)
@@ -209,6 +215,7 @@ Public NotInheritable Class SongEditor
             Song.Save()
         Catch
             Song.Files = before.Files
+            Song.RawTake = before.Raw : Song.TunedTake = before.Tuned
             Song.Seconds = before.Seconds
             Song.Analysis = JsonSerializer.Deserialize(Of SongAnalysis)(before.Analysis)
             Song.Lyrics = JsonSerializer.Deserialize(Of List(Of LyricLine))(before.Lyrics)
@@ -427,6 +434,7 @@ Public NotInheritable Class SongEditor
                         ReadPart(Song.TrackFile(k), sel.From, CInt(z - sel.From), l, r)
                         Dim n = l.Length
                         Dim dl = l, dr = r
+                        fx.Song = Song : fx.From = sel.From : fx.Track = k
                         fx.Run.Invoke(l, r, values, ct)
                         If fx.Blend Then BlendEdges(dl, dr, l, r, n, sel.From > 0, z < total)
                         If l.Length > n Then
@@ -438,12 +446,35 @@ Public NotInheritable Class SongEditor
                                 r(n + i) += tr(i)
                             Next
                         End If
+                        Dim raw = If(Song.IsTuned(), Song.RawTake, Song.Files(k))
                         Rebuild(k, sel.From, sel.From + l.Length, l, r, ct)
+                        If fx.Id = "tune" AndAlso k = Stems.Recording Then Song.RawTake = raw : Song.TunedTake = Song.Files(k)
                     End If
                     done += 1
                     progress?.Invoke(done / sel.Tracks.Count)
                 Next
             End Sub)
+    End Sub
+
+    ''' <summary>Auto-tune for the whole recording, always made from what was really sung.</summary>
+    Public Sub TuneRecording(values() As Double, name As String, ct As CancellationToken)
+        Commit(name,
+            Sub()
+                Dim fx = Effect.ById("tune"), raw = Path.GetFileName(Song.TakeFile())
+                Song.Files(Stems.Recording) = raw
+                Dim l() As Single = Nothing, r() As Single = Nothing, n = CInt(Length(Stems.Recording))
+                ReadPart(Song.TrackFile(Stems.Recording), 0, n, l, r)
+                fx.Song = Song : fx.Track = Stems.Recording
+                fx.Run.Invoke(l, r, values, ct)
+                Rebuild(Stems.Recording, 0, n, l, r, ct)
+                Song.RawTake = raw
+                Song.TunedTake = Song.Files(Stems.Recording)
+            End Sub)
+    End Sub
+
+    ''' <summary>Back to the recording as it was sung.</summary>
+    Public Sub UntuneRecording(name As String)
+        If Song.IsTuned() Then Commit(name, Sub() Song.Files(Stems.Recording) = Song.RawTake)
     End Sub
 
     Private Shared Sub BlendEdges(dryL() As Single, dryR() As Single, l() As Single, r() As Single, n As Integer, atStart As Boolean, atEnd As Boolean)

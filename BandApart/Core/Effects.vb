@@ -18,6 +18,12 @@ Public Class Effect
     Public Property Hint As String = ""
     Public Property Params As EffectParam() = {}
     Public Property Run As Worker
+    ''' <summary>A choice above the sliders; its number comes after their values.</summary>
+    Public Property Options As String() = {}
+    ''' <summary>The part of the song that the effect works on, for effects that listen to the rest of the song too.</summary>
+    Public Property Song As Song
+    Public Property From As Long
+    Public Property Track As Integer
     ''' <summary>Fade between the old and the new sound at the edges of the selection.</summary>
     Public Property Blend As Boolean = True
 
@@ -31,6 +37,7 @@ Public Class Effect
             New Effect With {.Id = "silence", .Name = Lang.T("Σίγαση", "Silence"), .Run = AddressOf Dsp.Silence},
             New Effect With {.Id = "fadein", .Name = Lang.T("Σταδιακή είσοδος (fade in)", "Fade in"), .Run = AddressOf Dsp.FadeIn, .Blend = False},
             New Effect With {.Id = "fadeout", .Name = Lang.T("Σταδιακό σβήσιμο (fade out)", "Fade out"), .Run = AddressOf Dsp.FadeOut, .Blend = False},
+            Tune(),
             New Effect With {.Id = "gain", .Name = Lang.T("Ένταση", "Volume"), .Run = AddressOf Dsp.Gain, .Params = {P(Lang.T("Αλλαγή", "Change"), -24, 12, 3, 0.5, " dB")}},
             New Effect With {.Id = "normalize", .Name = Lang.T("Κανονικοποίηση", "Normalize"), .Hint = Lang.T("Δυναμώνει κάθε κανάλι ώστε η πιο δυνατή στιγμή του να φτάνει σε αυτό το επίπεδο.", "Makes each track as loud as its loudest moment allows."), .Run = AddressOf Dsp.Normalize, .Params = {P(Lang.T("Κορυφή", "Peak"), -12, 0, -1, 0.5, " dB")}},
             New Effect With {.Id = "noise", .Name = Lang.T("Αφαίρεση θορύβου", "Noise removal"), .Hint = Lang.T("Για σταθερό θόρυβο, π.χ. φύσημα ή βουητό. Βρίσκει μόνη της πώς ακούγεται ο θόρυβος στα ήσυχα σημεία.", "For steady noise such as hiss or hum. It learns the noise from the quiet moments."), .Run = AddressOf Dsp.Denoise, .Params = {P(Lang.T("Μείωση", "Reduction"), 3, 30, 12, 1, " dB"), P(Lang.T("Ευαισθησία", "Sensitivity"), 0.5, 4, 2.2, 0.1, "")}},
@@ -38,6 +45,27 @@ Public Class Effect
             New Effect With {.Id = "compressor", .Name = Lang.T("Συμπιεστής", "Compressor"), .Hint = Lang.T("Χαμηλώνει τα δυνατά σημεία, ώστε η ένταση να είναι πιο ομοιόμορφη.", "Turns loud moments down, so the volume is more even."), .Run = AddressOf Dsp.Compress, .Params = {P(Lang.T("Κατώφλι", "Threshold"), -48, 0, -20, 1, " dB"), P(Lang.T("Αναλογία", "Ratio"), 1.5, 12, 3, 0.5, ":1"), P(Lang.T("Ενίσχυση μετά", "Make-up gain"), 0, 18, 4, 0.5, " dB")}},
             New Effect With {.Id = "reverb", .Name = "Reverb", .Hint = Lang.T("Αίσθηση χώρου, από μικρό δωμάτιο ως μεγάλη αίθουσα.", "The feeling of a room, from small to large hall."), .Run = AddressOf Dsp.Reverb, .Params = {P(Lang.T("Μέγεθος", "Size"), 0, 100, 50, 1, "%"), P(Lang.T("Ποσότητα", "Amount"), 0, 100, 25, 1, "%")}},
             New Effect With {.Id = "echo", .Name = Lang.T("Ηχώ (echo)", "Echo"), .Run = AddressOf Dsp.Echo, .Params = {P(Lang.T("Καθυστέρηση", "Delay"), 50, 1000, 300, 10, " ms"), P(Lang.T("Επαναλήψεις", "Repeats"), 0, 85, 40, 5, "%"), P(Lang.T("Ποσότητα", "Amount"), 0, 100, 35, 5, "%")}}}
+    End Function
+
+    ''' <summary>Auto-tune. The notes come from the singer of the song or from its key.</summary>
+    Private Shared Function Tune() As Effect
+        Dim fx As New Effect With {.Id = "tune", .Name = "Auto-tune", .Hint = Lang.T("Φέρνει τις φάλτσες νότες στο σωστό ύψος. Για μία φωνή τη φορά.", "Moves notes that are off to the right pitch. For one voice at a time."),
+            .Params = {P(Lang.T("Από φυσικό (0) ως ρομπότ (100)", "From natural (0) to robot (100)"), 0, 100, 20, 5, "")},
+            .Options = {Lang.T("Οι νότες του τραγουδιστή", "The notes of the song's singer"), Lang.T("Οι νότες που ταιριάζουν στο τραγούδι", "The nearest notes that fit the song")}}
+        fx.Run = Sub(ByRef l() As Single, ByRef r() As Single, v() As Double, ct As CancellationToken)
+                     Dim guide() As Single = Nothing, other() As Single = Nothing
+                     If v(1) = 0 AndAlso fx.Track = Stems.Recording AndAlso fx.Song IsNot Nothing Then
+                         SongEditor.ReadPart(fx.Song.TrackFile(StemKind.Vocals), fx.From, l.Length, guide, other)
+                         For i = 0 To guide.Length - 1 : guide(i) = (guide(i) + other(i)) * 0.5F : Next
+                     End If
+                     Tuner.Run(l, r, v(0) / 100, guide, If(fx.Song Is Nothing, -1, Analyzer.MajorOf(fx.Song.Analysis.Key)), ct)
+                 End Sub
+        Return fx
+    End Function
+
+    ''' <summary>What the settings are when nothing was changed.</summary>
+    Public Function Defaults() As Double()
+        Return Params.Select(Function(p) p.Start).Concat(If(Options.Length > 0, New Double() {0}, New Double() {})).ToArray()
     End Function
 
     Public Shared Function ById(id As String) As Effect

@@ -30,7 +30,7 @@ Public Module Singing
 
     ''' <summary>Nothing when the song has no clear voice in the recorded part.</summary>
     Public Function Compare(song As Song, ct As CancellationToken) As SingingReport
-        Dim mine = Mono(song.TrackFile(Stems.Recording)), singer = Mono(song.TrackFile(StemKind.Vocals))
+        Dim mine = Mono(song.TakeFile()), singer = Mono(song.TrackFile(StemKind.Vocals))
         Dim first = Array.FindIndex(mine, Function(v) v <> 0), last = Array.FindLastIndex(mine, Function(v) v <> 0)
         If first < 0 Then Return Nothing
         Dim a = Voice.FollowPitch(singer, ct), b = Voice.FollowPitch(mine, ct)
@@ -52,23 +52,9 @@ Public Module Singing
 
     Public Function Compare(singer As Double(), mine As Double(), lyrics As List(Of LyricLine)) As SingingReport
         Dim n = singer.Length
-        ' slides between two notes are not judged
-        Dim held(Math.Max(0, n - 1)) As Boolean, count = 0
-        For i = 2 To n - 3
-            held(i) = Not Double.IsNaN(singer(i)) AndAlso Math.Abs(singer(i) - singer(i - 2)) < 1 AndAlso Math.Abs(singer(i) - singer(i + 2)) < 1
-            If held(i) Then count += 1
-        Next
-        If count < 50 Then Return Nothing                     ' less than a second of singing
-        ' microphones and sound cards come a little late: the delay that fits best is taken out
-        Dim best = 0, most = -1.0
-        For lag = -5 To 20
-            Dim sum = 0.0
-            For i = 0 To n - 1
-                If held(i) Then sum += Credit(singer(i), At(mine, i + lag))
-            Next
-            sum *= 1 - Math.Abs(lag) * 0.002                  ' when it makes no difference: none
-            If sum > most Then most = sum : best = lag
-        Next
+        Dim held = Steady(singer)
+        If held.Where(Function(v) v).Count() < 50 Then Return Nothing                     ' less than a second of singing
+        Dim best = Delay(singer, mine)
         Dim r As New SingingReport With {.Singer = singer, .Mine = New Double(n - 1) {}}
         Dim off As New List(Of Double)
         For i = 0 To n - 1
@@ -97,6 +83,31 @@ Public Module Singing
             r.Lines.Add(one)
         Next
         Return r
+    End Function
+
+    Private Function Steady(singer As Double()) As Boolean()
+        Dim n = singer.Length, held(Math.Max(0, n - 1)) As Boolean
+        ' slides between two notes are not judged
+        For i = 2 To n - 3
+            held(i) = Not Double.IsNaN(singer(i)) AndAlso Math.Abs(singer(i) - singer(i - 2)) < 1 AndAlso Math.Abs(singer(i) - singer(i + 2)) < 1
+        Next
+        Return held
+    End Function
+
+    ''' <summary>How many frames "mine" comes after the singer.</summary>
+    Public Function Delay(singer As Double(), mine As Double()) As Integer
+        Dim n = singer.Length, held = Steady(singer)
+        ' microphones and sound cards come a little late: the delay that fits best is taken out
+        Dim best = 0, most = -1.0
+        For lag = -5 To 20
+            Dim sum = 0.0
+            For i = 0 To n - 1
+                If held(i) Then sum += Credit(singer(i), At(mine, i + lag))
+            Next
+            sum *= 1 - Math.Abs(lag) * 0.002                  ' when it makes no difference: none
+            If sum > most Then most = sum : best = lag
+        Next
+        Return best
     End Function
 
     Private Function Judge(singer As Double(), mine As Double(), held As Boolean(), from As Integer, upTo As Integer) As (Score As Integer, Notes As Double, Joined As Double, Count As Integer)

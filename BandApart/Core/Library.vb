@@ -40,6 +40,20 @@ Public Class Song
         Return Stems.Name(k)
     End Function
 
+    ''' <summary>The recording as it was sung, and the version with auto-tune that was made from it.</summary>
+    Public Property RawTake As String = ""
+    Public Property TunedTake As String = ""
+
+    ''' <summary>True while the recording is the version with auto-tune. Any other change of it ends that.</summary>
+    Public Function IsTuned() As Boolean
+        Return Has(Stems.Recording) AndAlso RawTake <> "" AndAlso Files(Stems.Recording) = TunedTake AndAlso RawTake = Path.GetFileName(RawTake) AndAlso File.Exists(Path.Combine(Folder, RawTake))
+    End Function
+
+    ''' <summary>The recording as it was really sung.</summary>
+    Public Function TakeFile() As String
+        Return If(IsTuned(), Path.Combine(Folder, RawTake), TrackFile(Stems.Recording))
+    End Function
+
     <JsonIgnore> Public Property Folder As String
     ''' <summary>Something the user should know after the separation.</summary>
     <JsonIgnore> Public Property Warning As String = ""

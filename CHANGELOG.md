@@ -7,6 +7,7 @@
   - Print it, save it as PDF, or as MusicXML to correct it in MuseScore.
   - MIDI for one instrument, or for all of them in one file.
   - Listen to the notes to check them, and choose between only the clear notes and the faint ones too.
+- Auto-tune, from natural to robot. For your karaoke recording it follows the notes of the song's own singer, in your octave; for any voice it can go to the nearest note that fits the song. Listen before and after, change it again or take it away: the voice as you sang it is kept, and your score still counts that one.
 
 ## 1.0.0
 

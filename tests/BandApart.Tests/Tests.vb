@@ -1,3 +1,4 @@
+Imports System.Text.Json
 Imports System.IO
 Imports System.Threading
 Imports Xunit
@@ -822,7 +823,7 @@ Public Class EditorTests
         For Each fx In Effect.All()
             Dim s = MakeSong(6), e As New SongEditor(s)
             Dim outside = At(s, 1, 0.5), other = File.ReadAllBytes(s.TrackFile(0))
-            e.Apply(Sel(1, 3, 1), fx, fx.Params.Select(Function(p) p.Start).ToArray(), fx.Name, Nothing, None)
+            e.Apply(Sel(1, 3, 1), fx, fx.Defaults(), fx.Name, Nothing, None)
             Assert.Equal(outside, At(s, 1, 0.5))
             Assert.Equal(other, File.ReadAllBytes(s.TrackFile(0)))
             Assert.Equal(6, s.Seconds, 2)
@@ -1223,5 +1224,83 @@ Public Class EditorTests
         Finally
             Directory.Delete(folder, True)
         End Try
+    End Sub
+
+    ' ---------- auto-tune ----------
+
+    Private Shared ReadOnly Tune As Integer() = {57, 59, 60, 62, 64, 62, 60, 59, 57, 64, 65, 64, 62, 60, 59, 57}
+
+    ''' <summary>How far the held notes are from the tune, octaves aside: the middle value and the largest tenth.</summary>
+    Private Shared Function Wrong(x As Single(), Optional late As Double = 0) As (Middle As Double, Tenth As Double)
+        Dim longer(x.Length + 8191) As Single
+        Array.Copy(x, longer, x.Length)
+        Dim p = Voice.FollowPitch(longer, None), res As New List(Of Double)
+        For i = 0 To p.Length - 1
+            Dim t = i * Singing.Step_ + 0.026 - late, k = CInt(Math.Floor(t / 0.5)), inside = t - k * 0.5
+            If k < 0 OrElse k >= Tune.Length OrElse inside < 0.06 OrElse inside > 0.34 OrElse Double.IsNaN(p(i)) Then Continue For
+            Dim d = p(i) - Tune(k)
+            res.Add(Math.Abs(d - 12 * Math.Round(d / 12)))
+        Next
+        res.Sort()
+        Return (res(res.Count \ 2), res(CInt((res.Count - 1) * 0.9)))
+    End Function
+
+    <Fact> Public Sub AutoTune_BringsNotesToTheirPlace()
+        Dim singer = Melody(Tune)
+        ' by the key: 0.4 semitones flat; the vibrato stays when natural and goes when robot
+        Dim flat = Melody(Tune, -0.4), l = CType(flat.Clone(), Single()), r = CType(flat.Clone(), Single())
+        Assert.InRange(Wrong(flat).Middle, 0.3, 0.5)
+        Tuner.Run(l, r, 0, Nothing, 0, None)
+        Assert.InRange(Wrong(l).Middle, 0.03, 0.16)
+        Assert.InRange(Rms(l) / Rms(flat), 0.9, 1.1)
+        l = CType(flat.Clone(), Single()) : r = CType(flat.Clone(), Single())
+        Tuner.Run(l, r, 1, Nothing, 0, None)
+        Assert.InRange(Wrong(l).Tenth, 0, 0.09)
+        ' by the singer: far off, an octave lower and late, where the key alone would choose other notes
+        Dim far = Melody(Tune, -13.4, 0.12)
+        l = CType(far.Clone(), Single()) : r = CType(far.Clone(), Single())
+        Tuner.Run(l, r, 0.2, CType(singer.Clone(), Single()), 0, None)
+        Assert.InRange(Wrong(l, 0.12).Tenth, 0, 0.25)
+        ' still low: the octave of the user stays
+        Dim p = Voice.FollowPitch(l, None).Where(Function(v) Not Double.IsNaN(v)).OrderBy(Function(v) v).ToList()
+        Assert.InRange(p(p.Count \ 2), 46, 51)
+        ' silence and noise go through
+        Dim none_(44100) As Single, none2(44100) As Single
+        Tuner.Run(none_, none2, 1, Nothing, 0, None)
+        Assert.All(none_, Sub(v) Assert.Equal(0F, v))
+    End Sub
+
+    <Fact> Public Sub AutoTune_KeepsTheRealVoice()
+        Dim s = MakeSong(9), e As New SongEditor(s), v As New Effect
+        s.Analysis.Key = "C"
+        Dim sung = Melody(Tune, -0.4)
+        e.AddRecording(sung, sung, 0, "rec", None)
+        Dim take = s.Files(6)
+        e.TuneRecording({20, 1}, "t", None)
+        Assert.True(s.IsTuned())
+        Dim first = s.Files(6)
+        e.TuneRecording({100, 1}, "t", None)
+        Assert.Equal(take, s.RawTake)
+        Assert.NotEqual(first, s.Files(6))
+        e.Undo()
+        Assert.Equal(first, s.Files(6))
+        Assert.True(s.IsTuned())
+        e.Redo()
+        Assert.True(s.IsTuned())
+        ' the program was closed: the history is gone, the real voice is not
+        s.Save()
+        Dim again = JsonSerializer.Deserialize(Of Song)(File.ReadAllText(Path.Combine(s.Folder, "song.json")))
+        again.Folder = s.Folder
+        e = New SongEditor(again)
+        Assert.True(again.IsTuned())
+        e.UntuneRecording("u")
+        Assert.Equal(take, again.Files(6))
+        Assert.True(File.Exists(again.TrackFile(6)))
+        Assert.False(again.IsTuned())
+        ' a new recording is a voice of its own
+        e.TuneRecording({20, 1}, "t", None)
+        e.AddRecording(sung, sung, 0, "rec", None, True)
+        Assert.False(again.IsTuned())
+        Assert.Equal(again.TrackFile(6), again.TakeFile())
     End Sub
 End Class
