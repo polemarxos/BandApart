@@ -1176,6 +1176,8 @@ Public Class EditorTests
     End Sub
 
     <Fact> Public Sub Transcriber_HearsMelodyChordsAndDrums()
+        ' on Windows the engine is a download of the app; without it this is checked by the self-test, which has it
+        If OperatingSystem.IsWindows() AndAlso Not File.Exists(Path.Combine(Paths.Tools, "onnxruntime", "DirectML.dll")) Then Return
         Dim folder = Path.Combine(Path.GetTempPath(), "ba-" & Guid.NewGuid().ToString("N"))
         Directory.CreateDirectory(folder)
         Try
