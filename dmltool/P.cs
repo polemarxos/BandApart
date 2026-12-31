@@ -21,9 +21,9 @@ unsafe class P{ static int FR=96;static bool nofuse;
    st=((delegate* unmanaged[Stdcall]<IntPtr,IntPtr,IntPtr,IntPtr>)((void**)ep)[1])(hp,dml,queue);if(st!=IntPtr.Zero)throw new Exception("append failed");}
   return new InferenceSession(m,so);}
  static void Main(string[] a){
-  Device();Console.WriteLine("device ready");var x=MemoryMarshal.Cast<byte,float>(File.ReadAllBytes("x.bin")).ToArray();
+  Device();Console.WriteLine("device ready");
   foreach(var m0 in a){bool basic=m0.StartsWith("raw:");var m=basic?m0[4..]:m0;nofuse=m0.StartsWith("nofuse:");if(nofuse)m=m0[7..];
-   try{var c=System.Diagnostics.Stopwatch.StartNew();using var s1=Open(m,false,basic);var im=s1.InputMetadata["x"].Dimensions;bool wh=m.Contains("whole");if(wh)im=new[]{1,FR,4100};im=im.Select(d=>d<1?3:d).ToArray();var rn=new Random(3);var xx=wh?x:Enumerable.Range(0,im.Aggregate(1,(p,q)=>p*q)).Select(_=>(float)(rn.NextDouble()*2-1)).ToArray();var inp=new[]{NamedOnnxValue.CreateFromTensor("x",new DenseTensor<float>(xx,im))};using var r1=s1.Run(inp);var t1=c.Elapsed.TotalSeconds;c.Restart();using var s2=Open(m,true,basic);using var r2=s2.Run(inp);
+   try{var c=System.Diagnostics.Stopwatch.StartNew();using var s1=Open(m,false,basic);var rn=new Random(3);var inp=s1.InputMetadata.Select(kv=>{var d=kv.Value.Dimensions.Select(v=>v<1?1:v).ToArray();return NamedOnnxValue.CreateFromTensor(kv.Key,new DenseTensor<float>(Enumerable.Range(0,d.Aggregate(1,(p,q)=>p*q)).Select(_=>(float)(rn.NextDouble()*2-1)).ToArray(),d));}).ToArray();using var r1=s1.Run(inp);var t1=c.Elapsed.TotalSeconds;c.Restart();using var s2=Open(m,true,basic);using var r2=s2.Run(inp);
    Console.WriteLine($"== {m0} cpu {t1:0}s dml {c.Elapsed.TotalSeconds:0}s");var q2=r2.ToDictionary(v=>v.Name,v=>((DenseTensor<float>)v.Value).Buffer.ToArray());int shown=0;
    foreach(var v in r1){var t=(DenseTensor<float>)v.Value;var u=t.Buffer.ToArray();var w=q2[v.Name];double mu=0,mw=0,e=0;for(int i=0;i<u.Length;i++){mu=Math.Max(mu,Math.Abs(u[i]));mw=Math.Max(mw,Math.Abs(w[i]));e=Math.Max(e,Math.Abs(u[i]-w[i]));}
     if(r1.Count<3||!(e<=0.01*Math.Max(1e-6,mu))){if(shown++<14)Console.WriteLine($"   {v.Name} [{string.Join(",",t.Dimensions.ToArray())}] cpu {mu:g4} dml {mw:g4} diff {e:g4}");}}

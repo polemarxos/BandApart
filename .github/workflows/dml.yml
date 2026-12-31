@@ -16,8 +16,9 @@ jobs:
       - shell: pwsh
         run: |
           python -m pip install -q onnx numpy soundfile
-          curl.exe -sfL -o strings.ckpt https://huggingface.co/noblebarkrr/BS-Roformer-MVSep-Mega-53-stems/resolve/0677941f9cdfd891a6bc3336229244e197035327/v1/bs_mega_53stem_strings_mvsep.ckpt
-          python scripts/dml.py
+          curl.exe -sfL -o sw4.onnx https://huggingface.co/elicwhite/bs-roformer-sw-6stem-onnx/resolve/a744f80957374e1735ad70fa122670b7961da8cc/bs_roformer_sw_6stem_fp16.onnx
+          curl.exe -sfL -o sw13.onnx https://huggingface.co/koidn/bs-roformer-sw-onnx/resolve/592bdba62edafd83e4c5e85d9f9b51d69c47653d/bs_roformer_sw6.onnx
+          curl.exe -sfL -o demucs.onnx https://huggingface.co/kramp/htdemucs-6s-webgpu-onnx/resolve/0c850a01007f48d94900b21b49a0d0ae1a17239f/htdemucs_6s.onnx
           dotnet build dmltool -c Release -v q -o tool
-          Copy-Item mini/whole.onnx whole.onnx
-          foreach ($n in 'big','sw13','sw4','demucs') { ./tool/dmltool.exe "nofuse:mini/$n.onnx" "mini/${n}_dyn.onnx" "nofuse:mini/${n}_dyn.onnx" }
+          foreach ($n in 'sw4','sw13') { python scripts/parts.py "$n.onnx" $n; ./tool/dmltool.exe "${n}_part.onnx" "nofuse:${n}_part.onnx" }
+          ./tool/dmltool.exe demucs.onnx nofuse:demucs.onnx
