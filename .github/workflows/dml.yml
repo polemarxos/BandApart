@@ -1,0 +1,17 @@
+name: DirectML check
+on:
+  push:
+    branches: [ dml-check ]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - shell: pwsh
+        run: |
+          python -m pip install -q onnxruntime-directml==1.24.4 onnx numpy soundfile
+          curl.exe -sfL -o strings.ckpt https://huggingface.co/noblebarkrr/BS-Roformer-MVSep-Mega-53-stems/resolve/0677941f9cdfd891a6bc3336229244e197035327/v1/bs_mega_53stem_strings_mvsep.ckpt
+          python scripts/dml.py
