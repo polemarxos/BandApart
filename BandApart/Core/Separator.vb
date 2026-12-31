@@ -22,6 +22,8 @@ Public NotInheritable Class Separator
     Private ReadOnly Hop As Integer
     Private ReadOnly _frames As Integer
     Private ReadOnly _winSum As Single()
+    Private ReadOnly _map As String = ""
+    Private ReadOnly _bands As (First As Integer, Size As Integer)() = Bands
 
     ''' <param name="gpuIndex">DXGI adapter number, or -1 for the CPU.</param>
     Public Sub New(spec As ModelSpec, modelPath As String, gpuIndex As Integer)
@@ -29,6 +31,11 @@ Public NotInheritable Class Separator
         Hop = spec.SpectrumHop
         OnGpu = gpuIndex >= 0
         If spec Is ModelSpec.VocalsBig Then modelPath = MapFor(modelPath)
+        If spec.Id = "instrument" Then
+            modelPath = Instrument.Prepare(modelPath)
+            _map = modelPath
+            _bands = InstrumentBands
+        End If
         If OnGpu Then
             Try
                 If spec.WholeOnGpu Then
@@ -68,6 +75,7 @@ Public NotInheritable Class Separator
             so.LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR
             If gpuIndex >= 0 Then
                 If gpuOnly Then so.AddSessionConfigEntry("session.disable_cpu_ep_fallback", "1")
+                so.AddFreeDimensionOverrideByName("frames", 862)      ' the instrument networks: DirectML wants to know all sizes before
                 so.AppendExecutionProvider_DML(gpuIndex)
             Else
                 ' leave one core free so that the computer stays responsive
@@ -131,7 +139,7 @@ Public NotInheritable Class Separator
                     If Not silent Then
                         Select Case Spec.Id
                             Case "vocals", "kara" : out = RunVocals(left, right, ct)
-                            Case "vocals-big" : out = RunBig(left, right, ct)
+                            Case "vocals-big", "instrument" : out = RunBig(left, right, ct)
                             Case "drums" : out = RunDrums(left, right, ct)
                             Case Else : out = If(Spec.Spectral, RunSpectral(left, right, ct), RunWave(left, right, mean, std, ct))
                         End Select
@@ -371,14 +379,24 @@ Public NotInheritable Class Separator
         (284, 41), (304, 44), (325, 47), (348, 50), (372, 54), (398, 57), (426, 61), (455, 66), (487, 71), (521, 76), (558, 80), (597, 86),
         (638, 93), (683, 99), (731, 105), (782, 113), (836, 122), (895, 130)}
 
+    ''' <summary>The networks for one instrument: 62 bands next to each other.</summary>
+    Friend Shared ReadOnly InstrumentBands As (First As Integer, Size As Integer)() = MakeBands(
+        Enumerable.Repeat(2, 24).Concat(Enumerable.Repeat(4, 12)).Concat(Enumerable.Repeat(12, 8)).Concat(Enumerable.Repeat(24, 8)).Concat(Enumerable.Repeat(48, 8)).Concat({128, 129}))
+
+    Private Shared Function MakeBands(sizes As IEnumerable(Of Integer)) As (First As Integer, Size As Integer)()
+        Dim at = 0, res As New List(Of (First As Integer, Size As Integer))
+        For Each s In sizes : res.Add((at, s)) : at += s : Next
+        Return res.ToArray()
+    End Function
+
     Private Function RunBig(left() As Single, right() As Single, ct As CancellationToken) As Single()()
-        Dim t = _frames, width = Bands.Sum(Function(b) b.Size) * 4
+        Dim t = _frames, width = _bands.Sum(Function(b) b.Size) * 4
         Dim lr(Bins * t - 1) As Single, li(Bins * t - 1) As Single, rr(Bins * t - 1) As Single, ri(Bins * t - 1) As Single
         Stft(left, right, lr, li, rr, ri)
         Dim x(t * width - 1) As Single
         Parallel.For(0, t, Sub(f)
                                Dim p = f * width
-                               For Each band In Bands
+                               For Each band In _bands
                                    For b = band.First To band.First + band.Size - 1
                                        Dim k = b * t + f
                                        x(p) = lr(k) : x(p + 1) = li(k) : x(p + 2) = rr(k) : x(p + 3) = ri(k)
@@ -392,13 +410,13 @@ Public NotInheritable Class Separator
         End Using
         ' where bands overlap, the average of their masks counts
         Dim times(Bins - 1) As Integer
-        For Each band In Bands
+        For Each band In _bands
             For b = band.First To band.First + band.Size - 1 : times(b) += 1 : Next
         Next
         Parallel.For(0, t, Sub(f)
                                Dim sum(Bins * 4 - 1) As Single
                                Dim p = f * width
-                               For Each band In Bands
+                               For Each band In _bands
                                    For j = band.First * 4 To (band.First + band.Size) * 4 - 1
                                        sum(j) += mask(p)
                                        p += 1
@@ -555,5 +573,6 @@ Public NotInheritable Class Separator
 
     Public Sub Dispose() Implements IDisposable.Dispose
         _session?.Dispose()
+        If _map <> "" Then Instrument.Forget(_map)
     End Sub
 End Class

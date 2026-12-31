@@ -50,6 +50,7 @@ Public NotInheritable Class SongEditor
         Public Name As String
         Public Files As List(Of String)
         Public Raw As String = "", Tuned As String = ""
+        Public Extras As String() = {"", "", "", ""}
         Public Seconds As Double
         Public Analysis As String
         Public Lyrics As String
@@ -109,7 +110,7 @@ Public NotInheritable Class SongEditor
     End Sub
 
     Private Function Take(name As String) As Snapshot
-        Return New Snapshot With {.Name = name, .Files = Song.Files.ToList(), .Raw = Song.RawTake, .Tuned = Song.TunedTake, .Seconds = Song.Seconds, .Analysis = JsonSerializer.Serialize(Song.Analysis), .Lyrics = JsonSerializer.Serialize(Song.Lyrics)}
+        Return New Snapshot With {.Name = name, .Files = Song.Files.ToList(), .Raw = Song.RawTake, .Tuned = Song.TunedTake, .Extras = Song.ExtraIds, .Seconds = Song.Seconds, .Analysis = JsonSerializer.Serialize(Song.Analysis), .Lyrics = JsonSerializer.Serialize(Song.Lyrics)}
     End Function
 
     ''' <summary>The other side of a step, before it is undone or redone.</summary>
@@ -153,6 +154,7 @@ Public NotInheritable Class SongEditor
         End If
         Song.Files = s.Files.ToList()
         Song.RawTake = s.Raw : Song.TunedTake = s.Tuned
+        Song.ExtraIds = s.Extras
         Song.Seconds = s.Seconds
         Song.Analysis = JsonSerializer.Deserialize(Of SongAnalysis)(s.Analysis)
         Song.Lyrics = JsonSerializer.Deserialize(Of List(Of LyricLine))(s.Lyrics)
@@ -216,6 +218,7 @@ Public NotInheritable Class SongEditor
         Catch
             Song.Files = before.Files
             Song.RawTake = before.Raw : Song.TunedTake = before.Tuned
+            Song.ExtraIds = before.Extras
             Song.Seconds = before.Seconds
             Song.Analysis = JsonSerializer.Deserialize(Of SongAnalysis)(before.Analysis)
             Song.Lyrics = JsonSerializer.Deserialize(Of List(Of LyricLine))(before.Lyrics)
@@ -539,6 +542,11 @@ Public NotInheritable Class SongEditor
                     Song.Mix.Solo(kinds(i)) = Song.Mix.Solo(kinds(0))
                 Next
             End Sub)
+    End Sub
+
+    ''' <summary>Puts in the instruments that were found in "Other".</summary>
+    Public Sub TakeIn(found As FoundInstruments, name As String)
+        Commit(name, Sub() Song.TakeIn(found))
     End Sub
 
     Public Sub SetParts(parts As List(Of SongPart), name As String)

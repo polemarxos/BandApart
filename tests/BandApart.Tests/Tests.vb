@@ -378,6 +378,27 @@ Public Class RealTests
         Next
     End Sub
 
+    ''' <summary>The real networks (BANDAPART_IT/other.pcm, models under home/tools/models).</summary>
+    <Fact> Public Sub FindInstruments()
+        If Root Is Nothing OrElse Not Environment.GetEnvironmentVariable("BANDAPART_MODELS").Contains("inst") Then Return
+        Paths.BaseDir = Path.Combine(Root, "home")
+        Dim s As New Song With {.Folder = Path.Combine(Root, "instsong")}
+        Directory.CreateDirectory(s.Folder)
+        For k = 0 To 5 : File.Copy(Path.Combine(Root, If(k = 5, "other.pcm", "quiet.pcm")), s.TrackFile(k), True) : Next
+        Instrument.Only = Environment.GetEnvironmentVariable("BANDAPART_INST").Split(","c)
+        Try
+            Dim clock = Stopwatch.StartNew()
+            Dim f = InstrumentFinder.Find(s, -1, Sub(a, b, c) Return, CancellationToken.None)
+            File.WriteAllLines(Path.Combine(Root, "found.txt"), f.Ids.Append($"{clock.Elapsed.TotalSeconds:0} s"))
+            For i = 0 To f.Files.Count - 1 : File.Move(f.Files(i), Path.Combine(Root, "found-" & f.Ids(i) & ".pcm"), True) : Next
+            If f.Rest <> "" Then File.Move(f.Rest, Path.Combine(Root, "found-rest.pcm"), True)
+            Assert.Empty(Directory.GetFiles(s.Folder, "*.tmp"))
+            Assert.Empty(Directory.GetFiles(Path.Combine(Paths.Tools, "models"), "instrument-*").Where(Function(n) Not n.EndsWith(".ckpt")))
+        Finally
+            Instrument.Only = Nothing
+        End Try
+    End Sub
+
     <Fact> Public Sub VocalsBig()
         If Root Is Nothing OrElse Not Environment.GetEnvironmentVariable("BANDAPART_MODELS").Contains("big") Then Return
         Using sep As New Separator(ModelSpec.VocalsBig, Path.Combine(Root, "melband_roformer_vocals.onnx"), -1)
@@ -1304,5 +1325,55 @@ Public Class EditorTests
         e.AddRecording(sung, sung, 0, "rec", None, True)
         Assert.False(again.IsTuned())
         Assert.Equal(again.TrackFile(6), again.TakeFile())
+    End Sub
+
+    ' ---------- instruments in "Other" ----------
+
+    <Fact> Public Sub Extras_TracksUndoAndSum()
+        Assert.Equal(1025, Separator.InstrumentBands.Sum(Function(b) b.Size))
+        Assert.Equal(Stems.Tracks, Stems.Extra + Stems.Extras)
+        Assert.Equal(Stems.Tracks, Stems.Order.Distinct().Count())
+        Assert.Equal(Stems.Tracks, Stems.Ids.Length)
+        For Each i In Instrument.All
+            Dim a = Asset.ById(i.AssetId())
+            Assert.Equal(64, a.Sha256.Length)
+            Assert.Contains("_" & i.Id & "_", a.Url)
+        Next
+        Dim s = MakeSong(3), e As New SongEditor(s)
+        Dim whole() As Single = Nothing, r() As Single = Nothing, l() As Single = Nothing, sum(44099) As Single
+        SongEditor.ReadPart(s.TrackFile(5), 44100, 44100, whole, r)
+        s.Mix.Volume(5) = 0.7F
+        ' halves of it as the found instrument and the rest
+        Dim found As New FoundInstruments With {.Rest = Path.Combine(s.Folder, "rest.tmp")}
+        found.Ids.Add("saxophone") : found.Files.Add(Path.Combine(s.Folder, "sax.tmp"))
+        SongEditor.ReadPart(s.TrackFile(5), 0, 3 * 44100, l, r)
+        For i = 0 To l.Length - 1 : l(i) *= 0.5F : r(i) *= 0.5F : Next
+        PcmWriterHelp(found.Rest, l) : PcmWriterHelp(found.Files(0), l)
+        e.TakeIn(found, "x")
+        Assert.True(s.HasExtras())
+        Assert.Equal("horn", s.TrackIcon(Stems.Extra))
+        Assert.Equal(Lang.T("Σαξόφωνο", "Saxophone"), s.TrackName(Stems.Extra))
+        Assert.Equal(0.7F, s.Mix.Volume(Stems.Extra))
+        Assert.Equal(7, s.Rows().Count)
+        Assert.True(File.Exists(Path.Combine(s.Folder, "other.pcm")))
+        Dim buf(44099 * 2 + 1) As Short
+        Using sumOf As New PcmReader(s.WholeStems()(5)), one As New PcmReader(Path.Combine(s.Folder, "other.pcm"))
+            Dim b2(buf.Length - 1) As Short
+            sumOf.Read(44100, buf, 44100) : one.Read(44100, b2, 44100)
+            For i = 0 To 44099 : Assert.InRange(CInt(buf(i * 2)) - b2(i * 2), -2, 2) : Next
+        End Using
+        ' it is still there after a restart
+        Dim again = JsonSerializer.Deserialize(Of Song)(File.ReadAllText(Path.Combine(s.Folder, "song.json")))
+        Assert.Equal("saxophone", again.ExtraIds(0))
+        e.Undo()
+        Assert.False(s.HasExtras())
+        Assert.Equal("", s.ExtraIds(0))
+        e.Redo()
+        Assert.Equal("saxophone", s.ExtraIds(0))
+        e.Revert("r")
+        Assert.False(s.HasExtras())
+        ' songs of older versions
+        Dim old = JsonSerializer.Deserialize(Of Song)("{""Title"":""x""}")
+        Assert.Equal(4, old.ExtraIds.Length)
     End Sub
 End Class

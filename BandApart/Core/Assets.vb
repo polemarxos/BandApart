@@ -47,7 +47,43 @@ Public Class Asset
         Return d
     End Function
 
+    ''' <summary>The published models for one instrument each, at one exact version.</summary>
+    Private Const Mega As String = "noblebarkrr/BS-Roformer-MVSep-Mega-53-stems/resolve/0677941f9cdfd891a6bc3336229244e197035327/v1/bs_mega_53stem_"
+
     Public Shared ReadOnly All As Asset() = {
+        New Asset With {.Id = "inst-strings", .Title = Instrument.ById("strings").English, .Folder = "models", .FileName = "instrument-strings.ckpt", .Size = 77618398,
+            .Url = Hf & Mega & "strings_mvsep.ckpt",
+            .Sha256 = "2e8b76ff287f6127e1f3dd927b56946784d368d5a40e7f4f74b1373a647675c5"},
+        New Asset With {.Id = "inst-saxophone", .Title = Instrument.ById("saxophone").English, .Folder = "models", .FileName = "instrument-saxophone.ckpt", .Size = 77619808,
+            .Url = Hf & Mega & "saxophone_mvsep.ckpt",
+            .Sha256 = "7027da3852828194f224f5f822582a38015b0afc452fe3e407229084c10de6a9"},
+        New Asset With {.Id = "inst-brass", .Title = Instrument.ById("brass").English, .Folder = "models", .FileName = "instrument-brass.ckpt", .Size = 77616988,
+            .Url = Hf & Mega & "brass_mvsep.ckpt",
+            .Sha256 = "e7d7bf86a031f3253019ff9dc424485d8085946fc428ab66522c568ee17b8027"},
+        New Asset With {.Id = "inst-flute", .Title = Instrument.ById("flute").English, .Folder = "models", .FileName = "instrument-flute.ckpt", .Size = 77616988,
+            .Url = Hf & Mega & "flute_mvsep.ckpt",
+            .Sha256 = "65dfa1e2c093165812cbdf8945715e7f71566bc3a8196ecad3edce1d29bb2e45"},
+        New Asset With {.Id = "inst-clarinet", .Title = Instrument.ById("clarinet").English, .Folder = "models", .FileName = "instrument-clarinet.ckpt", .Size = 77619103,
+            .Url = Hf & Mega & "clarinet_mvsep.ckpt",
+            .Sha256 = "3c4ac033c03727943a491e05dc9c9aebbd92afc3d8e83b3484881e9ed3f3dde7"},
+        New Asset With {.Id = "inst-accordion", .Title = Instrument.ById("accordion").English, .Folder = "models", .FileName = "instrument-accordion.ckpt", .Size = 77619808,
+            .Url = Hf & Mega & "accordion_mvsep.ckpt",
+            .Sha256 = "aafcbe186aaec0489d28e388d9d1d3c12660c5640a8494bdaf3cbfee60c08c78"},
+        New Asset With {.Id = "inst-harmonica", .Title = Instrument.ById("harmonica").English, .Folder = "models", .FileName = "instrument-harmonica.ckpt", .Size = 77619808,
+            .Url = Hf & Mega & "harmonica_mvsep.ckpt",
+            .Sha256 = "90f9e794573c6492695efb18c5bd8967f28f7a1832aa9d237a2ebe53ffd7347c"},
+        New Asset With {.Id = "inst-trumpet", .Title = Instrument.ById("trumpet").English, .Folder = "models", .FileName = "instrument-trumpet.ckpt", .Size = 77618398,
+            .Url = Hf & Mega & "trumpet_mvsep.ckpt",
+            .Sha256 = "47530e8c6ee14eb3f4469efc629b0a3942cfff062f3a7eb788cb15355fd7b724"},
+        New Asset With {.Id = "inst-banjo", .Title = Instrument.ById("banjo").English, .Folder = "models", .FileName = "instrument-banjo.ckpt", .Size = 77616988,
+            .Url = Hf & Mega & "banjo_mvsep.ckpt",
+            .Sha256 = "7f9d0ad56db9289c767d41104156c2dce5b88631e05958bc78479b77e62e4f0d"},
+        New Asset With {.Id = "inst-harp", .Title = Instrument.ById("harp").English, .Folder = "models", .FileName = "instrument-harp.ckpt", .Size = 77616219,
+            .Url = Hf & Mega & "harp_mvsep.ckpt",
+            .Sha256 = "5fde42f720b062391e5a62df3b0ab86244bb0a6471b4896db3677e88cbf90ef6"},
+        New Asset With {.Id = "inst-synth", .Title = Instrument.ById("synth").English, .Folder = "models", .FileName = "instrument-synth.ckpt", .Size = 77616988,
+            .Url = Hf & Mega & "synth_mvsep.ckpt",
+            .Sha256 = "04749df7e2fab770a0d26bf9aa4850c1a6cd89547fc8bfe9c9d223602c0afb82"},
         New Asset With {.Id = "ffmpeg", .Title = "FFmpeg", .Folder = "ffmpeg", .Size = 38893844,
             .Url = "https://files.pythonhosted.org/packages/d9/07/73b19acba7237928a8199c5526d9370b842bf51db457c4cbe835d7d2b9cd/imageio_ffmpeg-0.8.2-py3-none-win_amd64.whl",
             .Sha256 = "c5d528e1daa9c17c71d7a600c31e1a0983ca739a20dd014159b2b7431b0b1ea7",

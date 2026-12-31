@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0
+
+- "Other instruments" is split too, by itself. After the separation BandApart listens to what is left, finds out which instruments play there and gives each its own track: strings, saxophone, trumpet, brass, flute, clarinet, accordion, harmonica, banjo, harp and synthesizer, up to four in a song. What it does not know stays in "Other".
+  - It happens with every new song on a computer with a graphics card (6 GB or more). For a song in the library: **Tools**, **Split the other instruments**. You can turn it off in the settings, and undo it for a song.
+  - The first time it downloads a small model for each instrument, about 850 MB together.
+
 ## 1.1.0
 
 - Notes: BandApart writes down what an instrument plays or a singer sings, as sheet music and as MIDI. Open the **Play** tab and press **Notes**.

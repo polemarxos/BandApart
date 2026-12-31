@@ -91,6 +91,7 @@ Public Class AppSettings
     Public Property Model As String = "auto"           ' auto, sw13, sw4, demucs
     Public Property CleanVocals As Boolean = False     ' for every new song
     Public Property CleanBig As Boolean = False        ' and with the big model
+    Public Property SplitOther As Boolean = True       ' instruments in "Other" get their own tracks in every new song (with a graphics card)
     Public Property Device As String = "auto"          ' auto, cpu, gpu:<name>
     Public Property FullChords As Boolean = False      ' Am7/G instead of Am
     Public Property PlayInstrument As String = "guitar"

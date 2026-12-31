@@ -29,6 +29,7 @@ jobs:
           - { id: clean-big-demucs, song: voice-piano.flac, args: 'model:demucs gpu:-1 nolyrics nowindows big voice:tests\voice-ref.flac' }
           - { id: clean-demucs, song: voice-piano.flac, args: 'model:demucs gpu:-1 nolyrics nowindows voice:tests\voice-ref.flac' }
           - { id: lite-cpu, song: song-short.mp3, args: 'model:sw4 gpu:-1 nolyrics' }
+          - { id: others-cpu, song: strings-sax.flac, args: 'model:demucs gpu:-1 nolyrics others:strings,saxophone' }
           - { id: sw-cpu, song: song-short.mp3, args: 'model:sw13 gpu:-1 nolyrics' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

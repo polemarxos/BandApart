@@ -64,8 +64,8 @@ Public NotInheritable Class Theme
         End Get
     End Property
 
-    Private Shared ReadOnly StemDark As Integer() = {&HFF5C8A, &HFFB020, &H9B7BFF, &H34D06F, &H38BDF8, &H9AA8BC, &HF97373, &HFF9BC2, &HFFD166, &HF08A3C, &HE8D9A0}
-    Private Shared ReadOnly StemLight As Integer() = {&HD92C63, &HC97800, &H6A3FE0, &H129544, &H0B84C4, &H64748B, &HC53030, &HB84A7E, &HA88400, &HB4540A, &H857440}
+    Private Shared ReadOnly StemDark As Integer() = {&HFF5C8A, &HFFB020, &H9B7BFF, &H34D06F, &H38BDF8, &H9AA8BC, &HF97373, &HFF9BC2, &HFFD166, &HF08A3C, &HE8D9A0, &H4FD1C5, &HE879F9, &HA3E635, &HFCA5A5}
+    Private Shared ReadOnly StemLight As Integer() = {&HD92C63, &HC97800, &H6A3FE0, &H129544, &H0B84C4, &H64748B, &HC53030, &HB84A7E, &HA88400, &HB4540A, &H857440, &H0F857A, &HA21CAF, &H4D7C0F, &HB45353}
 
     Public Shared Function StemColor(k As Integer) As Color
         Return Pick(StemDark(k), StemLight(k))
@@ -258,6 +258,7 @@ Public Module Icons
         {"bass", "P 4 5 12 9 20 5;P 4 5 4 9 12 13 20 9 20 5;P 4 14 12 18 20 14"},
         {"guitar", "C 8.5 15.5 5;D 8.5 15.5 1.6;P 12 12 19 5;P 17 3 21 7"},
         {"piano", "Z 3 5 21 5 21 19 3 19;P 9 13 9 19;P 15 13 15 19;F 7.5 5 10.5 5 10.5 13 7.5 13;F 13.5 5 16.5 5 16.5 13 13.5 13"},
+        {"bowed", "P 20 4 13 11;C 9 15 4.5;P 7 13 11 17;P 4 21 21 14"}, {"horn", "P 4 9 13 9 20 5 20 17 13 13 4 13;P 7 13 7 17 11 17 11 13"}, {"pipe", "P 4 18 18 4 20 6 6 20 4 18;D 10 14 1;D 13 11 1;D 16 8 1"}, {"bellows", "P 4 6 4 18 8 18 8 6 4 6;P 16 6 16 18 20 18 20 6 16 6;P 8 8 12 6 16 8;P 8 16 12 18 16 16;P 12 6 12 18"},
         {"other", "P 9 18 9 5 19 3 19 16;C 6.5 18 2.5;C 16.5 16 2.5"},
         {"plus", "P 12 5 12 19;P 5 12 19 12"}, {"close", "P 6 6 18 18;P 18 6 6 18"}, {"check", "P 5 12.5 10 17.5 19 7"}, {"down", "P 7 10 12 15 17 10"},
         {"gear", "P 4 7 20 7;P 4 12 20 12;P 4 17 20 17;D 9 7 2.6;D 15 12 2.6;D 8 17 2.6"},

@@ -40,6 +40,14 @@ Everything runs on your own computer: no account, no uploads, no subscription. B
 
 Is the song too high or too low? **My key** on the **Play** tab listens to you for ten seconds and suggests the pitch that suits your voice.
 
+## The other instruments
+
+What is not vocals, drums, bass, guitar or piano used to stay together in *Other*. Now BandApart listens to it, finds out what plays there, and gives each instrument its own track: strings, saxophone, trumpet, brass, flute, clarinet, accordion, harmonica, banjo, harp and synthesizer. A song can get up to four of them. What it does not know stays in *Other*.
+
+This happens by itself with every new song if you have a graphics card with 6 GB or more. For a song that is already in the library, use **Tools**, **Split the other instruments**.
+
+It works best with an instrument that stands out, such as a saxophone solo. Instruments of the same family stay together: violins, violas and cellos of an orchestra become one track, *Strings*.
+
 ## Sheet music and MIDI
 
 ![The notes of the piano as sheet music](docs/screenshots/7-notes.png)
@@ -129,6 +137,7 @@ Chords, parts, notes, lyrics and scores are found by the computer, so they are s
 | Mel-RoFormer | 909 MB | about 6 GB | big model for the same job |
 | UVR MDX-Net Karaoke 2 | 53 MB | 1 GB | splits lead and backing vocals, only when you ask |
 | MDX23C DrumSep | 438 MB | about 4 GB | splits the drums, only when you ask |
+| MVSep Mega 53, one model for each of 11 instruments | 78 MB each | about 6 GB | splits *Other* |
 | Whisper large-v3-turbo | 574 MB | with or without a graphics card | writes the lyrics, only when you ask |
 | Demucs 6s | 272 MB | 2 GB, or no graphics card | fast; piano is its weak point |
 
@@ -150,6 +159,7 @@ BandApart is MIT. It downloads these from their own pages and checks each file's
 - [Whisper](https://github.com/openai/whisper) (MIT) through [Whisper.net](https://github.com/sandrohanea/whisper.net) (MIT)
 - [Mel-Band RoFormer vocals](https://huggingface.co/KimberleyJSN/melbandroformer) by Kimberley Jensen (open licence: MIT in most descriptions, GPL-3.0 in some)
 - UVR MDX-Net Karaoke 2 from [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui) (MIT, with credit to UVR and its developers)
+- The instrument models of [MVSep Mega 53](https://github.com/ZFTurbo/Music-Source-Separation-Training/releases/tag/v1.0.21) by ZFTurbo, in the [single files](https://huggingface.co/noblebarkrr/BS-Roformer-MVSep-Mega-53-stems) by noblebarkrr: **no licence is stated for the trained weights**, so use them privately
 - MDX23C DrumSep by aufr33 and jarredou: **no licence is stated for the trained weights**, so use them privately
 - BS-RoFormer SW, and Kim Vocal 2 from [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui): **the trained weights were published without a stated licence**. They are not part of BandApart. Use them privately; Demucs, which you can choose in the settings, is MIT.
 

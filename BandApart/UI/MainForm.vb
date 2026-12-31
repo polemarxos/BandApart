@@ -1055,6 +1055,8 @@ Public Class MainForm
         a.Enabled = Not _song.Has(Stems.Backing)
         Dim b = m.Items.Add(Lang.T("Χώρισε τα ντραμς (μπότα, ταμπούρο, τομ, πιατίνια)…", "Split the drums (kick, snare, toms, cymbals)…"), Nothing, Sub() SplitTrack(StemKind.Drums))
         b.Enabled = Not _song.Has(Stems.Snare)
+        Dim c = m.Items.Add(Lang.T("Ξεχώρισε τα άλλα όργανα", "Split the other instruments"), Nothing, Async Sub() Await SplitOtherAsync())
+        c.Enabled = Not _song.HasExtras()
         m.Items.Add(CleanName(False), Nothing, Sub() CleanVocals(False))
         m.Items.Add(CleanName(True), Nothing, Sub() CleanVocals(True))
         m.Items.Add(New ToolStripSeparator)
@@ -1068,17 +1070,52 @@ Public Class MainForm
     End Sub
 
     Private Async Function SplitTrackAsync(track As Integer) As Task
-        Dim song = _song
-        If song Is Nothing OrElse _editing OrElse _recorder IsNot Nothing Then Return
-        If _job IsNot Nothing OrElse _lyricsJob IsNot Nothing Then
-            MsgDialog.Info(Me, Lang.T("Τρέχει ήδη μια εργασία", "Another job is running"), Lang.T("Δοκίμασε μόλις τελειώσει.", "Try again when it is done."))
-            Return
-        End If
-        Dim vocals = track = StemKind.Vocals
+        If Not CanSplit() Then Return
+        Dim song = _song, vocals = track = StemKind.Vocals
         Dim spec = If(vocals, ModelSpec.LeadBacking, ModelSpec.DrumPieces)
         Dim reason = If(vocals, Lang.T("Ένα μικρό μοντέλο ξεχωρίζει τον κύριο τραγουδιστή από τις δεύτερες φωνές.", "A small model tells the lead singer from the backing vocals."),
                         Lang.T("Ένα μοντέλο χωρίζει τα ντραμς σε μπότα, ταμπούρο, τομ και πιατίνια. Για προσωπική χρήση.", "A model splits the drums into kick, snare, toms and cymbals. For personal use."))
         If Not DownloadDialog.Ensure(Me, {"onnxruntime", "directml", spec.AssetId}, reason) Then Return
+        Dim name = If(vocals, Lang.T("Διαχωρισμός φωνών", "Split vocals"), Lang.T("Διαχωρισμός ντραμς", "Split drums"))
+        Await SplitAsync(song, name, Function(gpu, report, ct)
+                                         Dim made = Job.SplitTrack(song, track, gpu, report, ct)
+                                         Return (Sub(e As SongEditor) e.ApplySplit(Job.SplitKinds(track), made, name), made)
+                                     End Function)
+    End Function
+
+    Private Function CanSplit() As Boolean
+        If _song Is Nothing OrElse _editing OrElse _recorder IsNot Nothing Then Return False
+        If _job Is Nothing AndAlso _lyricsJob Is Nothing Then Return True
+        MsgDialog.Info(Me, Lang.T("Τρέχει ήδη μια εργασία", "Another job is running"), Lang.T("Δοκίμασε μόλις τελειώσει.", "Try again when it is done."))
+        Return False
+    End Function
+
+    ''' <summary>What new songs get by themselves, for a song that is already in the library.</summary>
+    Private Async Function SplitOtherAsync() As Task
+        If Not CanSplit() Then Return
+        Dim song = _song, gpu = If(_forceCpu, Nothing, BandApart.Gpu.Choose(_set.Device))
+        If gpu Is Nothing AndAlso Program.SelfTest Is Nothing AndAlso Not MsgDialog.Ask(Me, Lang.T("Χωρίς κάρτα γραφικών;", "Without a graphics card?"), Lang.T("Στον επεξεργαστή θα πάρει πολλή ώρα, ίσως πάνω από μία ώρα για ένα τραγούδι.", "On the processor this takes very long, perhaps more than an hour for one song."), Lang.T("Συνέχεια", "Continue")) Then Return
+        If Not DownloadDialog.Ensure(Me, {"onnxruntime", "directml"}.Concat(InstrumentAssets()).ToArray(), OtherReason()) Then Return
+        Dim name = Lang.T("Διαχωρισμός άλλων οργάνων", "Split other instruments"), some = False
+        Dim worked = Await SplitAsync(song, name, Function(card, report, ct)
+                                         Dim found = InstrumentFinder.Find(song, card, Sub(stage, f, detail) report(New JobProgress With {.Stage = stage, .Fraction = f, .Detail = detail}), ct)
+                                         some = found.Ids.Count > 0
+                                         Return (If(some, Sub(e As SongEditor) e.TakeIn(found, name), CType(Nothing, Action(Of SongEditor))), found.Temporary())
+                                     End Function)
+        If worked AndAlso Not some AndAlso Program.SelfTest Is Nothing Then MsgDialog.Info(Me, name, Lang.T("Δεν ακούστηκε καθαρά κάποιο όργανο που να το ξέρει η εφαρμογή. Το κανάλι «Άλλα όργανα» έμεινε όπως ήταν.", "No instrument that the app knows was clearly heard. The track ""Other"" stayed as it was."))
+    End Function
+
+    Private Shared Function InstrumentAssets() As String()
+        Return Instrument.Wanted().Select(Function(i) i.AssetId()).ToArray()
+    End Function
+
+    Private Shared Function OtherReason() As String
+        Return Lang.T("Για να ξεχωρίζουν και τα άλλα όργανα (έγχορδα, σαξόφωνο, κλαρίνο, ακορντεόν…) χρειάζεται ένα μικρό μοντέλο για το καθένα. Κατεβαίνουν μία φορά. Ο δημιουργός τους δεν δηλώνει άδεια χρήσης: για προσωπική χρήση.",
+                      "To split the other instruments too (strings, saxophone, clarinet, accordion…) it needs a small model for each. They are downloaded once. Their author states no licence: for personal use.")
+    End Function
+
+    ''' <summary>Runs a split in the background and puts the result into the song. False when it failed or was stopped.</summary>
+    Private Async Function SplitAsync(song As Song, name As String, work As Func(Of Integer, Action(Of JobProgress), CancellationToken, (Apply As Action(Of SongEditor), Temporary As String()))) As Task(Of Boolean)
         Dim gpu = If(_forceCpu, Nothing, BandApart.Gpu.Choose(_set.Device))
         _job = New CancellationTokenSource
         _card.Title = song.Title
@@ -1091,12 +1128,13 @@ Public Class MainForm
                 _card.Fraction = p.Fraction
                 _card.Invalidate()
             End Sub)
-        Dim made As String() = Nothing, failure As Exception = Nothing
+        Dim made As (Apply As Action(Of SongEditor), Temporary As String()) = Nothing, failure As Exception = Nothing, worked = False
         Dim files = String.Join("|", song.Files), watch = Stopwatch.StartNew()
-        Log.Write($"Split {Stems.Ids(track)} with {spec.Name} on {If(gpu Is Nothing, "CPU", gpu.Name)}")
+        Log.Write($"{name} on {If(gpu Is Nothing, "CPU", gpu.Name)}")
         Try
             Dim ct = _job.Token
-            made = Await Task.Run(Function() Job.SplitTrack(song, track, If(gpu Is Nothing, -1, gpu.Index), Sub(p) report.Report(p), ct))
+            made = Await Task.Run(Function() work(If(gpu Is Nothing, -1, gpu.Index), Sub(p) report.Report(p), ct))
+            worked = True
             Log.Write($"Split done in {watch.Elapsed.TotalSeconds:0} s")
         Catch ex As OperationCanceledException
         Catch ex As Exception
@@ -1106,25 +1144,23 @@ Public Class MainForm
         _job.Dispose()
         _job = Nothing
         _card.Visible = False
-        If IsDisposed Then Return
-        If made IsNot Nothing AndAlso Not _closing Then
-            Dim kinds = Job.SplitKinds(track)
-            Dim name = If(vocals, Lang.T("Διαχωρισμός φωνών", "Split vocals"), Lang.T("Διαχωρισμός ντραμς", "Split drums"))
+        If IsDisposed Then Return False
+        If made.Apply IsNot Nothing AndAlso Not _closing Then
             If String.Join("|", song.Files) <> files OrElse _editing OrElse _recorder IsNot Nothing Then
                 failure = New InvalidOperationException(Lang.T("Το τραγούδι άλλαξε στο μεταξύ. Δοκίμασε ξανά.", "The song was changed in the meantime. Try again."))
             ElseIf song Is _song Then
-                Await EditAsync(name, Sub(ct) _editor.ApplySplit(kinds, made, name), Nothing)
+                Await EditAsync(name, Sub(ct) made.Apply(_editor), Nothing)
                 If song Is _song AndAlso Not _tabEdit.Checked Then ShowTab(0)
             Else
                 Try
-                    Await Task.Run(Sub() Call New SongEditor(song).ApplySplit(kinds, made, name))
+                    Await Task.Run(Sub() made.Apply(New SongEditor(song)))
                 Catch ex As Exception
                     Log.Write("Split", ex)
                     failure = ex
                 End Try
             End If
         End If
-        For Each f In If(made, Array.Empty(Of String)())
+        For Each f In If(made.Temporary, Array.Empty(Of String)())
             Try
                 If File.Exists(f) Then File.Delete(f)
             Catch ex As Exception
@@ -1133,10 +1169,11 @@ Public Class MainForm
         Next
         If _closing Then
             Close()
-            Return
+            Return False
         End If
         If failure IsNot Nothing Then MsgDialog.Fail(Me, Lang.T("Ο διαχωρισμός δεν έγινε", "The split was not made"), If(TypeOf failure Is GpuFailedException, Lang.T("Δεν έφτασε η μνήμη της κάρτας γραφικών. Κλείσε παιχνίδια και άλλα βαριά προγράμματα και δοκίμασε ξανά.", "The graphics card did not have enough memory. Close games and other heavy programs and try again.") & vbCrLf & vbCrLf, "") & failure.Message.Split({CChar(vbCr), CChar(vbLf)})(0))
         If _queue.Count > 0 AndAlso _job Is Nothing Then RunQueue()
+        Return worked AndAlso failure Is Nothing
     End Function
 
     Private Sub FindMyKey()
@@ -1411,7 +1448,7 @@ Public Class MainForm
         If asked Then UseWaitCursor = True
         Dim found As SongAnalysis = Nothing
         Try
-            Dim names = song.StemFiles(), beats = song.Analysis.Beats
+            Dim names = song.WholeStems(), beats = song.Analysis.Beats
             _chordTask = Task.Run(Function() Analyzer.KeyAndChords(names, beats, stopper.Token))
             found = Await _chordTask
         Catch ex As OperationCanceledException
@@ -1922,6 +1959,12 @@ Public Class MainForm
                     _queue.Clear()
                     Exit While
                 End If
+                Dim others = _set.SplitOther AndAlso gpu IsNot Nothing AndAlso gpu.VramGb >= 5.5
+                If others AndAlso Not DownloadDialog.Ensure(Me, InstrumentAssets(), OtherReason() & " " & Lang.T("Αν πεις όχι, θα μένουν μαζί. Το αλλάζεις στις Ρυθμίσεις.", "If you say no, they stay together. You can change it in Settings.")) Then
+                    others = False
+                    _set.SplitOther = False
+                    _set.Save()
+                End If
                 Dim file = _queue.Dequeue()
                 _card.Title = Path.GetFileNameWithoutExtension(file)
                 _card.Detail = ""
@@ -1939,7 +1982,7 @@ Public Class MainForm
                 Log.Write($"Separating with {spec.Id}{If(cleaner Is Nothing, "", " and " & cleaner.Name)} on {If(gpu Is Nothing, "CPU", gpu.Name)}")
                 Dim clock = Stopwatch.StartNew()
                 Try
-                    Dim song = Await Task.Run(Function() Job.SeparateAsync(file, spec, cleaner, If(gpu Is Nothing, -1, gpu.Index), Sub(p) report.Report(p), _job.Token))
+                    Dim song = Await Task.Run(Function() Job.SeparateAsync(file, spec, cleaner, If(gpu Is Nothing, -1, gpu.Index), Sub(p) report.Report(p), _job.Token, others))
                     Log.Write($"Done in {clock.Elapsed.TotalSeconds:0} s for {song.Seconds:0} s of audio")
                     If song.Warning <> "" Then problems.Add(song.Title & ": " & song.Warning)
                     _songs.Insert(0, song)
@@ -2429,6 +2472,33 @@ Public Class MainForm
         _song.Analysis.Parts = real
         SaveSong()
         Return Nothing
+    End Function
+
+    Friend Function HasOthers() As Boolean
+        Return _song IsNot Nothing AndAlso _song.HasExtras()
+    End Function
+
+    ''' <summary>The instruments that were found while separating: shown, taken back, and found again from the menu.</summary>
+    Friend Async Function TestOthers(again As Boolean) As Task(Of String)
+        ShowTab(0)
+        Await Task.Delay(1500)
+        Dim n = _song.Rows().Count
+        If Not _song.HasExtras() OrElse _mixer.Rows().Count <> n Then Return "no extra tracks"
+        TestShot?.Invoke()
+        If Not again Then Return Nothing
+        Await EditAsync("back", Sub(ct) _editor.Revert("back"), Nothing)
+        If _song.HasExtras() OrElse _mixer.Rows().Contains(Stems.Extra) Then Return "the original tracks did not come back"
+        Await SplitOtherAsync()
+        If Not _song.HasExtras() Then Return "nothing was found from the menu"
+        Dim m As New Message
+        ProcessCmdKey(m, Keys.Control Or Keys.Z)
+        Await Task.Delay(50)
+        While _editing : Await Task.Delay(50) : End While
+        If _song.HasExtras() Then Return "undo did not take the tracks away"
+        ProcessCmdKey(m, Keys.Control Or Keys.Y)
+        Await Task.Delay(50)
+        While _editing : Await Task.Delay(50) : End While
+        Return If(_song.HasExtras() AndAlso _song.ExtraIds(0) <> "", Nothing, "redo did not bring them back")
     End Function
 
     ''' <summary>Both extra splits from the menu, and back.</summary>

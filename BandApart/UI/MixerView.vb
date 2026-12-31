@@ -417,7 +417,7 @@ Public Class MixerView
             Dim audible = st.Gain(k) > 0
             Dim y1 = l.Y + LineOne(l)
             Theme.Fill(g, New Rectangle(Dip(8), l.Y + Dip(6), Dip(4), l.Height - Dip(12)), Dip(2), If(audible, col, Theme.Hover))
-            Icons.Draw(g, Stems.Ids(k), New Rectangle(Dip(18), y1, Dip(22), Dip(22)), If(audible, col, Theme.Dim_))
+            Icons.Draw(g, _song.TrackIcon(k), New Rectangle(Dip(18), y1, Dip(22), Dip(22)), If(audible, col, Theme.Dim_))
             Theme.Text(g, _song.TrackName(k), Theme.F(If(OneLine(l), 8.5F, 10), True), New Rectangle(Dip(46), y1, If(OneLine(l), Dip(74), hw - Dip(If(k = Stems.Recording, 150, 126))), Dip(22)), If(audible, Theme.Ink, Theme.Dim_), LeftText)
             Toggle(g, MuteRect(k), "M", st.Mute(k), Theme.Danger, _hotLane = k AndAlso _hotPart = Part.Mute)
             Toggle(g, SoloRect(k), "S", st.Solo(k), If(Theme.Dark, Color.FromArgb(255, 200, 60), Color.FromArgb(200, 130, 0)), _hotLane = k AndAlso _hotPart = Part.Solo)

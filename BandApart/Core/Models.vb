@@ -11,15 +11,18 @@ Public Module Stems
     ''' <summary>What the separation makes.</summary>
     Public Const Count As Integer = 6
     ''' <summary>All kinds of tracks a song can have: also the user's recording and what the extra splits make.</summary>
-    Public Const Tracks As Integer = 11
+    Public Const Tracks As Integer = 15
     Public Const Recording As Integer = 6
     Public Const Backing As Integer = 7
     Public Const Snare As Integer = 8
     Public Const Toms As Integer = 9
     Public Const Cymbals As Integer = 10
+    ''' <summary>The first of the places for instruments that were found in "Other"; which one it is, the song knows.</summary>
+    Public Const Extra As Integer = 11
+    Public Const Extras As Integer = 4
     ''' <summary>From top to bottom in the mixer.</summary>
-    Public ReadOnly Order As Integer() = {0, 7, 1, 8, 9, 10, 2, 3, 4, 5, 6}
-    Public ReadOnly Ids As String() = {"vocals", "drums", "bass", "guitar", "piano", "other", "recording", "backing", "snare", "toms", "cymbals"}
+    Public ReadOnly Order As Integer() = {0, 7, 1, 8, 9, 10, 2, 3, 4, 11, 12, 13, 14, 5, 6}
+    Public ReadOnly Ids As String() = {"vocals", "drums", "bass", "guitar", "piano", "other", "recording", "backing", "snare", "toms", "cymbals", "extra1", "extra2", "extra3", "extra4"}
 
     Public Function Name(k As Integer) As String
         Select Case k
@@ -33,6 +36,7 @@ Public Module Stems
             Case Snare : Return Lang.T("Ταμπούρο", "Snare")
             Case Toms : Return Lang.T("Τομ", "Toms")
             Case Cymbals : Return Lang.T("Πιατίνια", "Cymbals")
+            Case >= Extra : Return Lang.T("Όργανο ", "Instrument ") & (k - Extra + 1)
             Case Else : Return Lang.T("Ηχογράφηση", "Recording")
         End Select
     End Function

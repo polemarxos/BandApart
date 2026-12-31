@@ -194,12 +194,12 @@ End Class
 Public Class SettingsDialog
     Inherits DialogBase
 
-    Private ReadOnly _lang As New Choice, _theme As New Choice, _model As New Choice, _device As New Choice, _clean As New Choice
+    Private ReadOnly _lang As New Choice, _theme As New Choice, _model As New Choice, _device As New Choice, _clean As New Choice, _other As New Choice
     Private ReadOnly _hint As Label
     Private ReadOnly _set As AppSettings
 
     Public Sub New(settings As AppSettings, songs As IEnumerable(Of Song))
-        MyBase.New(Lang.T("Ρυθμίσεις", "Settings"), 560, 588)
+        MyBase.New(Lang.T("Ρυθμίσεις", "Settings"), 560, 662)
         _set = settings
         Row(20, Lang.T("Μοντέλο διαχωρισμού", "Separation model"), _model)
         _model.Add("auto", Lang.T("Αυτόματα (προτείνεται)", "Automatic (recommended)"))
@@ -214,32 +214,37 @@ Public Class SettingsDialog
         _clean.Add("big", Lang.T("Σε κάθε νέο τραγούδι, μεγάλο μοντέλο", "Every new song, big model"))
         _clean.Value = If(settings.CleanVocals, If(settings.CleanBig, "big", "on"), "off")
         AddLabel(Lang.T("Βγάζει όργανα που έμειναν στη φωνή, αλλά τη λεπταίνει λίγο. Για ένα τραγούδι: δεξί κλικ στη βιβλιοθήκη.", "Removes instruments left in the vocals, but thins them slightly. For one song: right-click it in the library."), 200, 173, 336, 48, True, 9)
-        Row(224, Lang.T("Συσκευή", "Device"), _device)
+        Row(214, Lang.T("Άλλα όργανα", "Other instruments"), _other)
+        _other.Add("auto", Lang.T("Να τα ξεχωρίζει μόνο του", "Split them automatically"))
+        _other.Add("off", Lang.T("Μόνο όταν το ζητήσω", "Only when I ask for it"))
+        _other.Value = If(settings.SplitOther, "auto", "off")
+        AddLabel(Lang.T("Ψάχνει σαξόφωνο, έγχορδα, κλαρίνο, ακορντεόν κ.ά. Αυτόματα μόνο με κάρτα γραφικών.", "Looks for saxophone, strings, clarinet, accordion and more. Automatic only with a graphics card."), 200, 252, 336, 40, True, 9)
+        Row(298, Lang.T("Συσκευή", "Device"), _device)
         _device.Add("auto", Lang.T("Αυτόματα", "Automatic"))
         For Each g In Gpu.List()
             _device.Add("gpu:" & g.Name, $"{g.Name} ({g.VramGb:0.#} GB)")
         Next
         _device.Add("cpu", Lang.T("Επεξεργαστής (αργό)", "Processor (slow)"))
         _device.Value = settings.Device
-        Row(276, Lang.T("Γλώσσα", "Language"), _lang)
+        Row(350, Lang.T("Γλώσσα", "Language"), _lang)
         _lang.Add("el", "Ελληνικά") : _lang.Add("en", "English")
         _lang.Value = If(Lang.Greek, "el", "en")
-        Row(328, Lang.T("Εμφάνιση", "Appearance"), _theme)
+        Row(402, Lang.T("Εμφάνιση", "Appearance"), _theme)
         _theme.Add("dark", Lang.T("Σκούρα", "Dark")) : _theme.Add("light", Lang.T("Φωτεινή", "Light"))
         _theme.Value = If(settings.Dark, "dark", "light")
 
-        AddLabel(Lang.T("Χώρος στον δίσκο", "Disk space"), 24, 388, 170, 24, False, 9.5F, True)
+        AddLabel(Lang.T("Χώρος στον δίσκο", "Disk space"), 24, 462, 170, 24, False, 9.5F, True)
         Dim lib_ = songs.Sum(Function(x) SongLibrary.SizeOnDisk(x))
         Dim tools = Directory.GetFiles(Paths.Tools, "*", SearchOption.AllDirectories).Sum(Function(f) New FileInfo(f).Length)
         AddLabel(Lang.T($"Βιβλιοθήκη: {Fmt.Bytes(lib_)} σε " & If(songs.Count() = 1, "1 τραγούδι", songs.Count() & " τραγούδια"), $"Library: {Fmt.Bytes(lib_)} in " & If(songs.Count() = 1, "1 song", songs.Count() & " songs")) & vbCrLf &
-                 Lang.T($"Μοντέλα και εργαλεία: {Fmt.Bytes(tools)}", $"Models and tools: {Fmt.Bytes(tools)}"), 200, 388, 336, 40, True, 9)
-        Dim open As New Btn(Lang.T("Άνοιγμα φακέλου", "Open folder"), "folder") With {.Location = New Point(Dip(200), Dip(434))}
+                 Lang.T($"Μοντέλα και εργαλεία: {Fmt.Bytes(tools)}", $"Models and tools: {Fmt.Bytes(tools)}"), 200, 462, 336, 40, True, 9)
+        Dim open As New Btn(Lang.T("Άνοιγμα φακέλου", "Open folder"), "folder") With {.Location = New Point(Dip(200), Dip(508))}
         AddHandler open.Click, Sub() Shell_.OpenFolder(Paths.BaseDir)
         Body.Controls.Add(open)
-        Dim logBtn As New Btn(Lang.T("Αρχείο καταγραφής", "Log file"), "info") With {.Location = New Point(open.Right + Dip(8), Dip(434))}
+        Dim logBtn As New Btn(Lang.T("Αρχείο καταγραφής", "Log file"), "info") With {.Location = New Point(open.Right + Dip(8), Dip(508))}
         AddHandler logBtn.Click, Sub() If File.Exists(Log.FilePath) Then Shell_.Open(Log.FilePath)
         Body.Controls.Add(logBtn)
-        AddLabel("BandApart " & GetType(SettingsDialog).Assembly.GetName().Version.ToString(3) & Lang.T(" · όλα γίνονται στον υπολογιστή σου", " · everything runs on your computer"), 24, 490, 512, 22, True, 9)
+        AddLabel("BandApart " & GetType(SettingsDialog).Assembly.GetName().Version.ToString(3) & Lang.T(" · όλα γίνονται στον υπολογιστή σου", " · everything runs on your computer"), 24, 564, 512, 22, True, 9)
 
         AddHandler _model.Changed, Sub() ShowHint()
         AddHandler _device.Changed, Sub() ShowHint()
@@ -280,6 +285,7 @@ Public Class SettingsDialog
         _set.Device = _device.Value
         _set.CleanVocals = _clean.Value <> "off"
         _set.CleanBig = _clean.Value = "big"
+        _set.SplitOther = _other.Value = "auto"
         _set.Language = _lang.Value
         _set.Dark = _theme.Value = "dark"
         _set.Save()
@@ -340,7 +346,7 @@ Public Class ExportDialog
         Dim y = Dip(108)
         For i = 0 To _stems.Length - 1
             Dim k = i
-            _stems(i) = New Btn(song.TrackName(_rows(i)), Stems.Ids(_rows(i))) With {.Checked = True}
+            _stems(i) = New Btn(song.TrackName(_rows(i)), song.TrackIcon(_rows(i))) With {.Checked = True}
             If x + _stems(i).Width > Dip(636) Then x = Dip(24) : y += Dip(42)
             _stems(i).Location = New Point(x, y)
             x = _stems(i).Right + Dip(8)

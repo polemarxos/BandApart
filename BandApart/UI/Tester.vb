@@ -31,7 +31,11 @@ Public Module Tester
                              Await Downloader.EnsureAsync({"ffmpeg", "onnxruntime", "directml", spec.AssetId}, Nothing, CancellationToken.None)
                              Say(Asset.Missing({"ffmpeg", "onnxruntime", "directml", spec.AssetId}).Count = 0, "tools downloaded")
                              Dim t = Stopwatch.StartNew()
-                             done = Await Job.SeparateAsync(song, spec, Nothing, gpuIndex, Nothing, CancellationToken.None)
+                             Dim others = opts.FirstOrDefault(Function(o) o.StartsWith("others:"))
+                             Instrument.Only = If(others, "others:strings").Substring(7).Split(","c)
+                             If others IsNot Nothing Then Await Downloader.EnsureAsync(Instrument.Wanted().Select(Function(i) i.AssetId()), Nothing, CancellationToken.None)
+                             done = Await Job.SeparateAsync(song, spec, Nothing, gpuIndex, Nothing, CancellationToken.None, others IsNot Nothing)
+                             If others IsNot Nothing Then Say(done.HasExtras() AndAlso done.Warning = "", $"other instruments, found by itself: {String.Join(", ", done.ExtraIds.Where(Function(x) x <> ""))} in {t.Elapsed.TotalSeconds:0} s {done.Warning}")
                              Say(done.StemFiles().Where(Function(f) f <> "").All(Function(f) New FileInfo(f).Length = CLng(Math.Round(done.Seconds * Pcm.Rate)) * 4), $"separated {done.Seconds:0.0} s in {t.Elapsed.TotalSeconds:0.0} s with {spec.Id} on {gpuIndex}; {done.Analysis.Bpm} BPM, {done.Analysis.Key}, {done.Analysis.Chords.Count} chords: {String.Join(" ", done.Analysis.Chords.Take(16).Select(Function(c) c.Name))}")
                              Dim voice = opts.FirstOrDefault(Function(o) o.StartsWith("voice:"))
                              If voice IsNot Nothing Then
@@ -424,6 +428,19 @@ Public Module Tester
                 While Not splits.IsCompleted AndAlso splitClock.Elapsed.TotalMinutes < 12 : Wait(100) : End While
                 Dim splitWrong = If(splits.IsCompletedSuccessfully, splits.Result, If(splits.IsFaulted, splits.Exception.ToString(), "it did not finish"))
                 Say(splitWrong Is Nothing, $"lead/backing vocals and drum pieces in {splitClock.Elapsed.TotalSeconds:0} s: " & If(splitWrong, "works"))
+            End If
+            If f.HasOthers() Then
+                f.TestShot = Sub()
+                                 Shot(f, tag & "-28-others")
+                                 Dim big = f.Size
+                                 f.Size = f.MinimumSize
+                                 Shot(f, tag & "-28-others-small")
+                                 f.Size = big
+                             End Sub
+                Dim others = f.TestOthers(tag = "dark-el"), othersClock = Stopwatch.StartNew()
+                While Not others.IsCompleted AndAlso othersClock.Elapsed.TotalMinutes < 25 : Wait(100) : End While
+                Dim othersWrong = If(others.IsCompletedSuccessfully, others.Result, If(others.IsFaulted, others.Exception.ToString(), "it did not finish"))
+                Say(othersWrong Is Nothing, $"other instruments in the window in {othersClock.Elapsed.TotalSeconds:0} s: " & If(othersWrong, "works"))
             End If
             f.TestSelect(0, 1, 1)
             f.TestShot = Sub() Shot(f, tag & "-13-paste")

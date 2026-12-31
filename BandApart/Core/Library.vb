@@ -37,8 +37,56 @@ Public Class Song
     Public Function TrackName(k As Integer) As String
         If k = StemKind.Vocals AndAlso Has(Stems.Backing) Then Return Lang.T("Κύρια φωνή", "Lead vocals")
         If k = StemKind.Drums AndAlso Has(Stems.Snare) Then Return Lang.T("Μπότα", "Kick")
+        If k >= Stems.Extra Then Return If(Instrument.ById(ExtraIds(k - Stems.Extra))?.Name(), Stems.Name(k))
         Return Stems.Name(k)
     End Function
+
+    ''' <summary>What the instruments that were found in "Other" are.</summary>
+    Public Property ExtraIds As String() = {"", "", "", ""}
+
+    Public Function TrackIcon(k As Integer) As String
+        If k >= Stems.Extra Then Return If(Instrument.ById(ExtraIds(k - Stems.Extra))?.Icon, "other")
+        Return Stems.Ids(k)
+    End Function
+
+    Public Function HasExtras() As Boolean
+        Return Enumerable.Range(Stems.Extra, Stems.Extras).Any(Function(k) Has(k))
+    End Function
+
+    ''' <summary>
+    ''' The files of the six stems as the separation made them, for listening to the song. Where a stem was split
+    ''' further, all its pieces, with | between them (PcmReader adds them up).
+    ''' </summary>
+    Public Function WholeStems() As String()
+        Dim more = Function(first As Integer, others As IEnumerable(Of Integer)) String.Join("|", {first}.Concat(others.Where(Function(k) Has(k))).Select(Function(k) TrackFile(k)))
+        Dim res = StemFiles().Take(Stems.Count).ToArray()
+        res(StemKind.Vocals) = more(StemKind.Vocals, {Stems.Backing})
+        res(StemKind.Drums) = more(StemKind.Drums, {Stems.Snare, Stems.Toms, Stems.Cymbals})
+        res(StemKind.Other) = more(StemKind.Other, Enumerable.Range(Stems.Extra, Stems.Extras))
+        Return res
+    End Function
+
+    ''' <summary>Gives the found instruments their tracks; "Other" becomes what is left.</summary>
+    Public Sub TakeIn(found As FoundInstruments)
+        Dim put = Sub(k As Integer, file As String)
+                      Dim name = Stems.Ids(k) & "." & Guid.NewGuid().ToString("N").Substring(0, 10) & ".pcm"
+                      IO.File.Move(file, Path.Combine(Folder, name))
+                      Files(k) = name
+                  End Sub
+        Dim ids = {"", "", "", ""}
+        For i = 0 To found.Ids.Count - 1
+            Dim k = Stems.Extra + i
+            ids(i) = found.Ids(i)
+            put(k, found.Files(i))
+            ' the new tracks sound like the whole did in the mixer
+            Mix.Volume(k) = Mix.Volume(StemKind.Other)
+            Mix.Pan(k) = Mix.Pan(StemKind.Other)
+            Mix.Mute(k) = Mix.Mute(StemKind.Other)
+            Mix.Solo(k) = Mix.Solo(StemKind.Other)
+        Next
+        ExtraIds = ids
+        put(StemKind.Other, found.Rest)
+    End Sub
 
     ''' <summary>The recording as it was sung, and the version with auto-tune that was made from it.</summary>
     Public Property RawTake As String = ""
@@ -101,6 +149,7 @@ Public Module SongLibrary
                 If s.Analysis Is Nothing Then s.Analysis = New SongAnalysis
                 If s.Lyrics Is Nothing Then s.Lyrics = New List(Of LyricLine)
                 s.Mix.Fix()
+                If s.ExtraIds Is Nothing OrElse s.ExtraIds.Length <> Stems.Extras OrElse s.ExtraIds.Contains(Nothing) Then s.ExtraIds = {"", "", "", ""}
                 ' songs that were added before Greek titles were repaired
                 Dim title = GreekText.Fix(s.Title), artist = GreekText.Fix(s.Artist)
                 If title <> s.Title OrElse artist <> s.Artist Then
@@ -146,7 +195,7 @@ End Class
 
 ''' <summary>The whole way from a file to a song in the library.</summary>
 Public Module Job
-    Public Async Function SeparateAsync(file As String, spec As ModelSpec, cleaner As ModelSpec, gpuIndex As Integer, progress As Action(Of JobProgress), ct As CancellationToken) As Task(Of Song)
+    Public Async Function SeparateAsync(file As String, spec As ModelSpec, cleaner As ModelSpec, gpuIndex As Integer, progress As Action(Of JobProgress), ct As CancellationToken, Optional instruments As Boolean = False) As Task(Of Song)
         Dim report = Sub(stage As String, f As Double, detail As String) progress?.Invoke(New JobProgress With {.Stage = stage, .Fraction = f, .Detail = detail})
         report(Lang.T("Ανάγνωση αρχείου", "Reading the file"), 0, "")
         Dim info = Await Ffmpeg.ProbeAsync(file, ct).ConfigureAwait(False)
@@ -163,10 +212,22 @@ Public Module Job
         Try
             Await Ffmpeg.DecodeAsync(file, raw, ct).ConfigureAwait(False)
             song.Seconds = New FileInfo(raw).Length / 8.0 / Pcm.Rate
-            Await Task.Run(Sub() Split(song, raw, spec, cleaner, gpuIndex, report, ct), ct).ConfigureAwait(False)
+            Dim share = If(instruments, 0.55, 1.0), first = Sub(stage As String, f As Double, detail As String) report(stage, f * share, detail)
+            Await Task.Run(Sub() Split(song, raw, spec, cleaner, gpuIndex, first, ct), ct).ConfigureAwait(False)
+            If instruments Then
+                Try
+                    Dim found = Await Task.Run(Function() InstrumentFinder.Find(song, gpuIndex, Sub(stage, f, detail) report(stage, 0.52 + f * 0.4, detail), ct), ct).ConfigureAwait(False)
+                    If found.Ids.Count > 0 Then song.TakeIn(found)
+                Catch ex As Exception When TypeOf ex IsNot OperationCanceledException
+                    ' the song itself is already split
+                    Log.Write("The other instruments were not split", ex)
+                    song.Warning = (song.Warning & " " & If(TypeOf ex Is GpuFailedException, Lang.T("Τα άλλα όργανα έμειναν μαζί: δεν έφτασε η κάρτα γραφικών.", "The other instruments stayed together: the graphics card could not do it."),
+                                                            Lang.T("Τα άλλα όργανα έμειναν μαζί: ", "The other instruments stayed together: ") & ex.Message)).Trim()
+                End Try
+            End If
             report(Lang.T("Ρυθμός και συγχορδίες", "Tempo and chords"), 0.93, "")
             Try
-                song.Analysis = Await Task.Run(Function() Analyzer.Analyze(song.StemFiles(), ct), ct).ConfigureAwait(False)
+                song.Analysis = Await Task.Run(Function() Analyzer.Analyze(song.WholeStems(), ct), ct).ConfigureAwait(False)
             Catch ex As Exception When TypeOf ex IsNot OperationCanceledException
                 Log.Write("The analysis failed", ex)     ' the stems are still useful without it
             End Try
@@ -257,7 +318,7 @@ Public Module Job
     End Function
 
     ''' <summary>The track as floats with its highest point at 1. Returns the gain, 0 for silence.</summary>
-    Private Function WriteLevelled(source As String, target As String, ct As CancellationToken) As Single
+    Friend Function WriteLevelled(source As String, target As String, ct As CancellationToken) As Single
         Const block As Integer = 65536
         Dim buf(block * 2 - 1) As Short, x(block * 2 - 1) As Single, bytes(block * 8 - 1) As Byte
         Using src As New PcmReader(source)
@@ -283,7 +344,7 @@ Public Module Job
     End Function
 
     ''' <summary>Writes the parts at their real level, and what the source has besides them.</summary>
-    Private Sub TakeOut(source As String, parts As String(), gain As Single, targets As String(), rest As String, ct As CancellationToken)
+    Friend Sub TakeOut(source As String, parts As String(), gain As Single, targets As String(), rest As String, ct As CancellationToken)
         Const block As Integer = 65536
         Const unit As Single = Pcm.Headroom / 32767.0F
         ' the file "parts" holds levelled sound: 1 in it was 1/gain in the song
@@ -341,7 +402,7 @@ Public Module Job
 
     Friend Sub CheckSpace(seconds As Double)
         ' the stems, a second copy while cleaning, and the decoded song
-        Dim need = CLng(seconds * Pcm.Rate * (13 * 4 + 8)) + (50L << 20)
+        Dim need = CLng(seconds * Pcm.Rate * (18 * 4 + 16)) + (50L << 20)
         Dim free As Long
         Try
             free = New DriveInfo(Path.GetPathRoot(Path.GetFullPath(Paths.Library))).AvailableFreeSpace

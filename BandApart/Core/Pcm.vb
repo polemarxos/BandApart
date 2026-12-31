@@ -69,7 +69,13 @@ Public NotInheritable Class PcmReader
     Private ReadOnly _view As MemoryMappedViewAccessor
     Public ReadOnly Frames As Long
 
+    Private ReadOnly _more As New List(Of PcmReader)
+
+    ''' <summary>Several files with | between them are read as their sum.</summary>
     Public Sub New(path As String)
+        Dim names = path.Split("|"c)
+        For i = 1 To names.Length - 1 : _more.Add(New PcmReader(names(i))) : Next
+        path = names(0)
         Dim len = New FileInfo(path).Length
         Frames = len \ 4
         If Frames = 0 Then Throw New InvalidDataException("Empty audio file: " & path)
@@ -85,9 +91,16 @@ Public NotInheritable Class PcmReader
         If first > 0 Then Array.Clear(buffer, 0, first * 2)
         If n > 0 Then _view.ReadArray(Of Short)((frame + first) * 4, buffer, first * 2, n * 2)
         If first + n < count Then Array.Clear(buffer, (first + n) * 2, (count - first - n) * 2)
+        If _more.Count = 0 Then Return
+        Dim other(count * 2 - 1) As Short
+        For Each m In _more
+            m.Read(frame, other, count)
+            For i = 0 To count * 2 - 1 : buffer(i) = CShort(Math.Clamp(CInt(buffer(i)) + other(i), -32768, 32767)) : Next
+        Next
     End Sub
 
     Public Sub Dispose() Implements IDisposable.Dispose
+        For Each m In _more : m.Dispose() : Next
         _view.Dispose()
         _map.Dispose()
     End Sub
