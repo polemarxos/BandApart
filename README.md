@@ -46,6 +46,8 @@ What is not vocals, drums, bass, guitar or piano used to stay together in *Other
 
 This happens by itself with every new song if you have a graphics card with 6 GB or more. For a song that is already in the library, use **Tools**, **Split the other instruments**.
 
+Songs that you split on a graphics card with a version before 1.2.1 came out worse than they should. Open one and use **Tools**, **Split this song again**: it comes in as a new song and the old one stays.
+
 It works best with an instrument that stands out, such as a saxophone solo. Instruments of the same family stay together: violins, violas and cellos of an orchestra become one track, *Strings*.
 
 ## Sheet music and MIDI
