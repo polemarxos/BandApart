@@ -28,5 +28,9 @@ for n in base.graph.node:
     if n.output[0]==lay[1]: break
 f=open('names.txt','w')
 def save(m,n): onnx.save(m,n+'.onnx');f.write(n+'.onnx\n')
-save(base,'whole');save(cut(lay),'layers');save(cut(lay[1:2]),'layer1')
-for i in range(660,len(first),60): save(cut(first[i:i+60]),f'v{i}')
+nodes=list(base.graph.node);k=[j for j,n in enumerate(nodes) if n.output[0]==lay[-1]][0];tail=nodes[k+1:]
+out=lambda t:[n.output[0] for n in tail if n.op_type==t]
+sp=[n for n in tail if n.op_type=='Split']
+save(cut(list(sp[0].output)),'split62');save(cut(out('Tanh')),'tanh');save(cut([n.input[0] for n in tail if n.op_type=='Tanh']),'before_tanh')
+save(cut([n.input[0] for n in sp[1:]]),'second');save(cut(out('Sigmoid')),'sigmoid')
+prod=[n.output[0] for n in tail if n.op_type=='Mul' and by[n.input[1]].op_type=='Sigmoid'];save(cut(prod),'products');save(cut(out('Concat')),'concat')
