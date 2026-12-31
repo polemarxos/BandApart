@@ -456,6 +456,7 @@ Public Class MainForm
         MyBase.OnShown(e)
         Updater.RemoveOld()
         If Program.SelfTest IsNot Nothing Then Return
+        TellSplitAgain()
         Try
             Dim info = Await Updater.CheckAsync()
             If info Is Nothing OrElse IsDisposed OrElse _job IsNot Nothing Then Return
@@ -1060,8 +1061,28 @@ Public Class MainForm
         m.Items.Add(CleanName(False), Nothing, Sub() CleanVocals(False))
         m.Items.Add(CleanName(True), Nothing, Sub() CleanVocals(True))
         m.Items.Add(New ToolStripSeparator)
+        m.Items.Add(Lang.T("Χώρισε το τραγούδι ξανά…", "Split this song again…"), Nothing, Sub() SplitAgain())
         m.Items.Add(Lang.T("Mashup: φωνή από ένα, μουσική από άλλο…", "Mashup: voice of one, music of another…"), Nothing, Sub() MakeMashup())
         ShowMenu(m, _tools)
+    End Sub
+
+    ''' <summary>Splits the original file again as a new song. The one in the library stays as it is.</summary>
+    Private Sub SplitAgain()
+        If _song Is Nothing Then Return
+        If Not File.Exists(_song.Source) Then
+            MsgDialog.Info(Me, Lang.T("Το αρχείο δεν βρέθηκε", "The file was not found"), Lang.T("Το αρχικό αρχείο του τραγουδιού δεν είναι πια στη θέση του. Βρες το και πρόσθεσέ το ξανά στο BandApart.", "The original file of this song is no longer in its place. Find it and add it to BandApart again."))
+            Return
+        End If
+        If Not MsgDialog.Ask(Me, Lang.T("Να χωριστεί ξανά;", "Split it again?"), Lang.T("Θα μπει στη βιβλιοθήκη σαν νέο τραγούδι. Το τωρινό, με τους στίχους και ό,τι άλλαξες, μένει όπως είναι μέχρι να το σβήσεις.", "It comes into the library as a new song. The present one, with its lyrics and your changes, stays as it is until you delete it."), Lang.T("Χώρισε ξανά", "Split again")) Then Return
+        AddFiles({_song.Source})
+    End Sub
+
+    ''' <summary>Once after the update to 1.2.1: earlier versions calculated wrongly on graphics cards.</summary>
+    Private Sub TellSplitAgain()
+        If _set.ToldSplitAgain Then Return
+        If _songs.Any(Function(s) s.Splitter = 0 AndAlso File.Exists(s.Source)) AndAlso BandApart.Gpu.Choose(_set.Device) IsNot Nothing Then MsgDialog.Info(Me, Lang.T("Χώρισε ξανά τα παλιά τραγούδια", "Split your older songs again"), Lang.T("Οι προηγούμενες εκδόσεις έκαναν λάθος υπολογισμούς στην κάρτα γραφικών. Διορθώθηκε, αλλά όσα τραγούδια έχεις ήδη μένουν όπως βγήκαν τότε. Άνοιξε ένα και πάτα Εργαλεία, «Χώρισε το τραγούδι ξανά».", "Earlier versions calculated wrongly on the graphics card. That is fixed, but the songs you already have stay as they came out then. Open one and choose Tools, ""Split this song again""."))
+        _set.ToldSplitAgain = True
+        _set.Save()
     End Sub
 
     ''' <summary>Splits the vocals or the drums further. Can be undone like an edit.</summary>

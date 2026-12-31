@@ -3,6 +3,7 @@
 The published file calculates its own sizes with thousands of small steps and uses Einsum, which DirectML leaves to the
 processor. This writes the same network with fixed sizes and plain steps. The spectrum before and after it is made by the
 app. The weights stay in the published file; the result only says where each of them is. Run it in the folder of that file.
+Then: python fix-gates.py mel_core.onnx vocals-big.onnx
 """
 import onnxruntime as ort,time
 so=ort.SessionOptions(); so.graph_optimization_level=ort.GraphOptimizationLevel.ORT_ENABLE_BASIC

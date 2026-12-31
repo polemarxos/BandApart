@@ -1196,6 +1196,14 @@ Public Class EditorTests
         File.Delete(f)
     End Sub
 
+    <Fact> Public Sub Separator_NoticesResultsThatCannotBeTrue()
+        Dim song = Enumerable.Range(0, 44100).Select(Function(i) CSng(Math.Sin(i * 0.05) * 0.2)).ToArray()
+        Dim part = song.Select(Function(v) v * 1.1F).ToArray(), wrong = song.Select(Function(v) v * 5).ToArray(), hush(44099) As Single
+        Assert.False(Separator.TooLoud(song, song, {part, hush}))
+        Assert.True(Separator.TooLoud(song, song, {part, wrong}))
+        Assert.False(Separator.TooLoud(hush, hush, {hush}))
+    End Sub
+
     <Fact> Public Sub Transcriber_HearsMelodyChordsAndDrums()
         ' on Windows the engine is a download of the app; without it this is checked by the self-test, which has it
         If OperatingSystem.IsWindows() AndAlso Not File.Exists(Path.Combine(Paths.Tools, "onnxruntime", "DirectML.dll")) Then Return

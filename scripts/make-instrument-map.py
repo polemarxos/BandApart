@@ -91,7 +91,9 @@ for l in range(DEPTH):
 x = norm(x, 'last', DIM); out = []
 for i, p in enumerate(op('Split', x, i64(*[1] * B), n=B, axis=0)):
     y = linear(op('Tanh', linear(op('Reshape', p, i64(-1, DIM)), f'm{i}.1w', f'm{i}.1b')), f'm{i}.2w', f'm{i}.2b')
-    a, b = op('Split', y, i64(4 * BANDS[i], 4 * BANDS[i]), n=2, axis=1); out.append(op('Mul', a, op('Sigmoid', b)))
+    # not a * Sigmoid(b) with both out of one Split: ONNX Runtime takes that for a * Sigmoid(a) when it runs on DirectML
+    half = i64(4 * BANDS[i], 4 * BANDS[i])
+    out.append(op('Mul', op('Split', y, half, n=2, axis=1)[0], op('Split', op('Sigmoid', y), half, n=2, axis=1)[1]))
 nodes.append(h.make_node('Reshape', [op('Concat', *out, axis=1), i64(1, -1, WIDTH)], ['mask']))
 info = lambda n: h.make_tensor_value_info(n, T.FLOAT, [1, 'frames', WIDTH])
 m = h.make_model(h.make_graph(nodes, 'instrument', [info('x')], [info('mask')], inits), opset_imports=[h.make_opsetid('', 17)]); m.ir_version = 8

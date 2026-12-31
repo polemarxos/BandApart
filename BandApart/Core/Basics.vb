@@ -102,6 +102,7 @@ Public Class AppSettings
     Public Property SingerHigh As Double
     Public Property LyricsLanguage As String = "auto"
     Public Property Volume As Single = 0.9F
+    Public Property ToldSplitAgain As Boolean = False
     Public Property ExportFormat As String = "mp3"
     Public Property ExportFolder As String = ""
     Public Property WindowW As Integer = 0

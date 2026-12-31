@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.1
+
+- Fixed: wrong separation on graphics cards. DirectML calculated one step of the networks wrongly, in every version so far. The loudest sign was "Strings" and "Other" full of distortion, but vocals, guitar, piano and the rest were affected too. Splitting with the processor was always right.
+  - Songs that you split on a graphics card stay as they are. To get the better result: open the song, **Tools**, **Split this song again**. It comes in as a new song, and the old one stays until you delete it.
+
 ## 1.2.0
 
 - "Other instruments" is split too, by itself. After the separation BandApart listens to what is left, finds out which instruments play there and gives each its own track: strings, saxophone, trumpet, brass, flute, clarinet, accordion, harmonica, banjo, harp and synthesizer, up to four in a song. What it does not know stays in "Other".

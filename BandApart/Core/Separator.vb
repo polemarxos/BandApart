@@ -75,6 +75,9 @@ Public NotInheritable Class Separator
             so.LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR
             If gpuIndex >= 0 Then
                 If gpuOnly Then so.AddSessionConfigEntry("session.disable_cpu_ep_fallback", "1")
+                ' when DirectML joins the steps of these networks it calculates a * sigmoid(a) in place of a * sigmoid(b), and every
+                ' result is wrong (seen with 1.24.4 in all of them, compared with the processor). One by one the steps are right.
+                so.AddSessionConfigEntry("ep.dml.disable_graph_fusion", "1")
                 so.AddFreeDimensionOverrideByName("frames", 862)      ' the instrument networks: DirectML wants to know all sizes before
                 so.AppendExecutionProvider_DML(gpuIndex)
             Else
@@ -143,7 +146,7 @@ Public NotInheritable Class Separator
                             Case "drums" : out = RunDrums(left, right, ct)
                             Case Else : out = If(Spec.Spectral, RunSpectral(left, right, ct), RunWave(left, right, mean, std, ct))
                         End Select
-                        If OnGpu AndAlso HasBadNumbers(out) Then Throw New GpuFailedException("The graphics card returned invalid numbers.", Nothing)
+                        If OnGpu AndAlso (HasBadNumbers(out) OrElse TooLoud(left, right, out)) Then Throw New GpuFailedException("The graphics card returned invalid numbers.", Nothing)
                     End If
                     Dim outCopy = out
                     If Not silent Then
@@ -198,6 +201,18 @@ Public NotInheritable Class Separator
             Next
         Next
         Return False
+    End Function
+
+    ''' <summary>A part of a song cannot be several times louder than the song: then the numbers are wrong.</summary>
+    Friend Shared Function TooLoud(left As Single(), right As Single(), out As Single()()) As Boolean
+        Dim whole = Math.Max(0.003, Math.Max(Level(left), Level(right)))
+        Return out.Any(Function(a) Level(a) > 3 * whole)
+    End Function
+
+    Private Shared Function Level(x As Single()) As Double
+        Dim s As Double = 0
+        For i = 0 To x.Length - 1 : s += CDbl(x(i)) * x(i) : Next
+        Return Math.Sqrt(s / x.Length)
     End Function
 
     Private Shared Sub MeasureLevel(src As FloatReader, ByRef mean As Single, ByRef std As Single)

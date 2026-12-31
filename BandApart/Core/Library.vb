@@ -11,6 +11,8 @@ Public Class Song
     Public Property Source As String = ""
     Public Property Seconds As Double
     Public Property ModelName As String = ""
+    ''' <summary>0 = split by a version before 1.2.1, which calculated wrongly on graphics cards.</summary>
+    Public Property Splitter As Integer
     Public Property Added As DateTime
     Public Property Analysis As New SongAnalysis
     Public Property Lyrics As New List(Of LyricLine)
@@ -202,7 +204,7 @@ Public Module Job
         If Not info.HasAudio Then Throw New InvalidDataException(Lang.T("Το αρχείο δεν περιέχει ήχο ή δεν υποστηρίζεται.", "The file has no audio or is not supported."))
         Dim song As New Song With {
             .Title = If(info.Title <> "", info.Title, Path.GetFileNameWithoutExtension(file)), .Artist = info.Artist,
-            .Source = file, .ModelName = spec.Name, .Added = DateTime.Now}
+            .Source = file, .ModelName = spec.Name, .Splitter = 1, .Added = DateTime.Now}
         Dim final = SongLibrary.NewFolder(song.Title)
         song.Folder = final & ".new"
         CheckSpace(info.Seconds)
