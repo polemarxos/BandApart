@@ -2668,7 +2668,7 @@ Public Class MainForm
             Await EditAsync(fx.Name, Sub(ct) _editor.Apply(New Selection With {.From = 44100, .UpTo = 4 * 44100L, .Tracks = New List(Of Integer) From {0, 1, 3}}, one, one.Defaults(), one.Name, Nothing, ct), Nothing)
             If _editor.UndoName <> fx.Name Then Return fx.Name & " did not finish"
         Next
-        While _editor.UndoName IsNot Nothing
+        While _editor.UndoName IsNot Nothing AndAlso String.Join(",", _song.Files) <> files
             _editor.Undo()
         End While
         Await ReopenAsync(0)
