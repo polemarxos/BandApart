@@ -20,5 +20,4 @@ jobs:
           python scripts/dml.py
           dotnet build dmltool -c Release -v q -o tool
           Copy-Item mini/whole.onnx whole.onnx
-          foreach ($n in 'old','big','sw13','sw4','demucs','fixed') { ./tool/dmltool.exe "mini/$n.onnx" "raw:mini/$n.onnx" }
-          ./tool/dmltool.exe whole.onnx
+          foreach ($n in 'big','sw13','sw4','demucs') { ./tool/dmltool.exe "nofuse:mini/$n.onnx" "mini/${n}_dyn.onnx" "nofuse:mini/${n}_dyn.onnx" }
