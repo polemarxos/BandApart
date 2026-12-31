@@ -6,7 +6,7 @@ w=np.hanning(2049)[:-1];p=np.pad(x,((0,0),(1024,1024)),mode='reflect')
 S=np.stack([np.fft.rfft(np.stack([c[i*512:i*512+2048]*w for i in range(862)])) for c in p]) # 2 t f
 X=np.stack([S[0].real,S[0].imag,S[1].real,S[1].imag],-1).reshape(1,862,4100).astype('f4')
 base=onnx.load('BandApart/Assets/instrument.onnx',load_external_data=False)
-X.tofile('x.bin')
+X=X[:,200:296];X.tofile('x.bin')
 by={o:n for n in base.graph.node for o in n.output}
 def cut(names):
     m=onnx.ModelProto();m.CopyFrom(base);del m.graph.output[:]
@@ -28,9 +28,5 @@ for n in base.graph.node:
     if n.output[0]==lay[1]: break
 f=open('names.txt','w')
 def save(m,n): onnx.save(m,n+'.onnx');f.write(n+'.onnx\n')
-save(cut(lay[:1]),'layer0');save(cut(lay[1:2]),'layer1')
-for i in range(0,len(first),60): save(cut(first[i:i+60]),f'v{i}')
-save(base,'whole')
-for n in base.graph.node:
-    for o in n.output:
-        if o in first: print(o,n.op_type,list(n.input))
+save(base,'whole');save(cut(lay),'layers');save(cut(lay[1:2]),'layer1')
+for i in range(660,len(first),60): save(cut(first[i:i+60]),f'v{i}')

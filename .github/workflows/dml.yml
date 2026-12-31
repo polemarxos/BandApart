@@ -20,4 +20,3 @@ jobs:
           python scripts/dml.py > nodes.txt
           dotnet build dmltool -c Release -v q -o tool
           ./tool/dmltool.exe (Get-Content names.txt)
-          Get-Content nodes.txt | Select-Object -Skip 130
