@@ -2675,7 +2675,7 @@ Public Class MainForm
         If String.Join(",", _song.Files) <> files Then Return "undo did not bring the original back"
         Dim tone = Enumerable.Range(0, 5 * 44100).Select(Function(i) CSng(0.3 * Math.Sin(i * 0.06) * Math.Sin(i * 0.00012))).ToArray()
         Await EditAsync("r", Sub(ct) _editor.AddRecording(tone, tone, 12 * 44100L, "r", ct), Nothing)
-        If _song.Rows().Count <> 7 Then Return "the recording has no track"
+        If Not _song.Has(Stems.Recording) OrElse _mixer.Rows().Count <> _song.Rows().Count Then Return "the recording has no track"
         _mixer.SetChosen(New Selection With {.From = 5 * 44100L, .UpTo = 11 * 44100L, .Tracks = New List(Of Integer) From {1, 2, 3}})
         Return Nothing
     End Function
