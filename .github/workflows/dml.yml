@@ -20,5 +20,7 @@ jobs:
           curl.exe -sfL -o sw13.onnx https://huggingface.co/koidn/bs-roformer-sw-onnx/resolve/592bdba62edafd83e4c5e85d9f9b51d69c47653d/bs_roformer_sw6.onnx
           curl.exe -sfL -o demucs.onnx https://huggingface.co/kramp/htdemucs-6s-webgpu-onnx/resolve/0c850a01007f48d94900b21b49a0d0ae1a17239f/htdemucs_6s.onnx
           dotnet build dmltool -c Release -v q -o tool
-          foreach ($n in 'sw4','sw13') { python scripts/parts.py "$n.onnx" $n; ./tool/dmltool.exe "${n}_part.onnx" "nofuse:${n}_part.onnx" }
-          ./tool/dmltool.exe demucs.onnx nofuse:demucs.onnx
+          python scripts/parts.py demucs.onnx demucs 999
+          ./tool/dmltool.exe demucs_part.onnx nofuse:demucs_part.onnx
+          ./tool/dmltool.exe nofuse:sw4.onnx sw4.onnx
+          ./tool/dmltool.exe nofuse:sw13.onnx sw13.onnx
